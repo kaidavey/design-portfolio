@@ -32,7 +32,8 @@
   );
 }
 
-.sky__stars {
+.sky__stars,
+.sky__weather {
   position: absolute;
   inset: 0;
   width: 100%;

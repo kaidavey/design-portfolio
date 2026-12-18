@@ -2,21 +2,24 @@ import { useEffect, useRef } from 'react'
 import { useTheme } from '../../contexts/ThemeContext'
 import { skyAt } from '../../lib/sky'
 import StarField from './StarField'
+import WeatherCanvas from './WeatherCanvas'
 
 const EASE_MS = 1400
 const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2)
 
 /**
  * The full-screen live sky. The sun's altitude drives every colour; when it
- * changes (a mode switch, a scrub on the sun curve) the sky eases to the new
+ * changes (a mode switch, the clock ticking past sunset) the sky eases to the new
  * value instead of cutting. Colours are written straight to CSS variables on
  * the element so the animation never re-renders React.
  */
 export default function SkyBackground() {
-  const { altitude } = useTheme()
+  const { altitude, weather } = useTheme()
   const rootRef = useRef(null)
   const shown = useRef(altitude)
   const starsRef = useRef(skyAt(altitude).stars)
+  // The sky as currently shown, read every frame by the weather layer.
+  const skyRef = useRef(skyAt(altitude))
 
   useEffect(() => {
     const el = rootRef.current
@@ -28,7 +31,9 @@ export default function SkyBackground() {
       el.style.setProperty('--sky-mid', sky.mid)
       el.style.setProperty('--sky-bottom', sky.bottom)
       el.style.setProperty('--sky-glow', sky.glow.toFixed(3))
-      starsRef.current = sky.stars
+      // Cloud cover hides the stars.
+      starsRef.current = sky.stars * (1 - Math.min(1, weather.cloud * 1.1 + weather.fog))
+      skyRef.current = sky
     }
 
     const from = shown.current
@@ -51,7 +56,7 @@ export default function SkyBackground() {
     }
     frame = requestAnimationFrame(step)
     return () => cancelAnimationFrame(frame)
-  }, [altitude])
+  }, [altitude, weather.cloud, weather.fog])
 
   return (
     <div ref={rootRef} className="sky" aria-hidden="true">
@@ -60,6 +65,7 @@ export default function SkyBackground() {
       <div className="sky__drift sky__drift--a" />
       <div className="sky__drift sky__drift--b" />
       <div className="sky__glow" />
+      <WeatherCanvas weather={weather} skyRef={skyRef} />
     </div>
   )
 }

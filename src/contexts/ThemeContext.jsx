@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { sunAltitude } from '../lib/sun'
 import { DARK_BELOW, FIXED_ALTITUDE } from '../lib/sky'
+import { weatherOverride } from '../lib/weather'
 
 const ThemeContext = createContext()
 
@@ -82,6 +83,46 @@ function useVisitorLocation() {
   return location
 }
 
+const CLEAR_WEATHER = weatherOverride('clear')
+const WEATHER_REFRESH_MS = 10 * 60000
+
+/**
+ * Current weather where the visitor is. `?weather=rain` (or snow, fog,
+ * storm, cloudy, drizzle, clear) in the address bar overrides it for testing.
+ */
+function useWeather(location) {
+  const [override] = useState(() =>
+    typeof window === 'undefined' ? null : weatherOverride(new URLSearchParams(window.location.search).get('weather'))
+  )
+  const [weather, setWeather] = useState(override ?? CLEAR_WEATHER)
+
+  useEffect(() => {
+    if (override || location.approximate || typeof fetch !== 'function') return
+    let cancelled = false
+    const lat = location.lat.toFixed(1)
+    const lon = location.lon.toFixed(1)
+
+    const load = () =>
+      fetch(`/api/weather?lat=${lat}&lon=${lon}`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((w) => {
+          if (!cancelled && w && typeof w.cloud === 'number') setWeather(w)
+        })
+        .catch(() => {
+          // Keep whatever we had: the sky still works clear.
+        })
+
+    load()
+    const id = setInterval(load, WEATHER_REFRESH_MS)
+    return () => {
+      cancelled = true
+      clearInterval(id)
+    }
+  }, [override, location.approximate, location.lat, location.lon])
+
+  return weather
+}
+
 function useNow() {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -94,6 +135,7 @@ function useNow() {
 export function ThemeProvider({ children }) {
   const [mode, setModeState] = useState(readStoredMode)
   const location = useVisitorLocation()
+  const weather = useWeather(location)
   const now = useNow()
 
   const time = now
@@ -134,6 +176,7 @@ export function ThemeProvider({ children }) {
     mode,
     setMode,
     location,
+    weather,
     now,
     time,
     altitude,

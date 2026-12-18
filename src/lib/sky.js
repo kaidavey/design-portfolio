@@ -34,7 +34,7 @@ function linearToOklab([r, g, b]) {
   ]
 }
 
-function oklabToRgbString([L, a, b]) {
+function oklabToRgb([L, a, b]) {
   const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3
   const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3
   const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3
@@ -44,11 +44,12 @@ function oklabToRgbString([L, a, b]) {
     -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
   ].map((v) => {
     const c = Math.min(1, Math.max(0, v))
-    const srgb = c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055
-    return Math.round(srgb * 255)
+    return c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055
   })
-  return `rgb(${rgb[0]} ${rgb[1]} ${rgb[2]})`
+  return rgb
 }
+
+const toCss = (rgb) => `rgb(${rgb.map((c) => Math.round(c * 255)).join(' ')})`
 
 const LAB_STOPS = STOPS.map((s) => ({
   ...s,
@@ -68,10 +69,18 @@ export function skyAt(alt) {
   const b = LAB_STOPS[i]
   const f = (clamped - a.alt) / (b.alt - a.alt)
 
+  const top = oklabToRgb(mix(a.top, b.top, f))
+  const mid = oklabToRgb(mix(a.mid, b.mid, f))
+  const bottom = oklabToRgb(mix(a.bottom, b.bottom, f))
+
   return {
-    top: oklabToRgbString(mix(a.top, b.top, f)),
-    mid: oklabToRgbString(mix(a.mid, b.mid, f)),
-    bottom: oklabToRgbString(mix(a.bottom, b.bottom, f)),
+    top: toCss(top),
+    mid: toCss(mid),
+    bottom: toCss(bottom),
+    // The same colours as 0–1 channels, for the weather shader.
+    rgb: { top, mid, bottom },
+    // 0 at night, 1 in full daylight.
+    light: Math.min(1, Math.max(0, (clamped + 8) / 18)),
     stars: a.stars + (b.stars - a.stars) * f,
     // Strongest right around sunrise and sunset.
     glow: Math.max(0, 1 - Math.abs(clamped - 1) / 9),

@@ -3,6 +3,7 @@ import react, { reactCompilerPreset } from '@vitejs/plugin-react'
 import babel from '@rolldown/plugin-babel'
 import tailwindcss from '@tailwindcss/vite'
 import { getNowPlaying } from './api/nowPlaying.js'
+import { getWeather, CLEAR } from './api/weather.js'
 
 // Local stand-in for Vercel's geolocation headers. Set DEV_GEO to
 // "lat,lon,City,Time/Zone" to try the sky somewhere else; unset, the site
@@ -15,6 +16,23 @@ function geoDevApi(env) {
         const [lat, lon, city, timeZone] = (env.DEV_GEO || '').split(',')
         res.setHeader('Content-Type', 'application/json')
         res.end(JSON.stringify(lat ? { lat, lon, city, timeZone } : { lat: null, lon: null }))
+      })
+    },
+  }
+}
+
+function weatherDevApi() {
+  return {
+    name: 'weather-dev-api',
+    configureServer(server) {
+      server.middlewares.use('/api/weather', async (req, res) => {
+        const params = new URL(req.url, 'http://localhost').searchParams
+        res.setHeader('Content-Type', 'application/json')
+        try {
+          res.end(JSON.stringify(await getWeather(params.get('lat'), params.get('lon'))))
+        } catch {
+          res.end(JSON.stringify({ ...CLEAR, unavailable: true }))
+        }
       })
     },
   }
@@ -51,6 +69,7 @@ export default defineConfig(({ mode }) => {
       babel({ presets: [reactCompilerPreset()] }),
       spotifyDevApi(env),
       geoDevApi(env),
+      weatherDevApi(),
     ],
     test: {
       globals: true,

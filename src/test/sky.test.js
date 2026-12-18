@@ -74,3 +74,25 @@ describe('geo endpoint', () => {
     expect(readGeo(new Headers())).toMatchObject({ lat: null, lon: null, city: null })
   })
 })
+
+describe('weather', () => {
+  test('maps Open-Meteo readings to what the shader draws', async () => {
+    const { normalizeWeather, CLEAR } = await import('../../api/weather')
+    const rain = normalizeWeather({ current: { weather_code: 63, cloud_cover: 100, cloud_cover_low: 80, wind_speed_10m: 22, wind_direction_10m: 200 } })
+    expect(rain).toMatchObject({ condition: 'rain', rain: 0.65, cloud: 1, windSpeed: 22, windDirection: 200 })
+
+    expect(normalizeWeather({ current: { weather_code: 45, cloud_cover: 100 } })).toMatchObject({ condition: 'fog', fog: 0.85 })
+    expect(normalizeWeather({ current: { weather_code: 96, cloud_cover: 100 } })).toMatchObject({ condition: 'storm', storm: 1 })
+    expect(normalizeWeather({ current: { weather_code: 0, cloud_cover: 10 } })).toMatchObject({ condition: 'clear', cloud: 0.1 })
+    expect(normalizeWeather(null)).toEqual(CLEAR)
+  })
+
+  test('describes the sky in plain words for the hero line', async () => {
+    const { describeSky, weatherOverride } = await import('../lib/weather')
+    expect(describeSky('golden hour', 'clear')).toBe('golden hour')
+    expect(describeSky('golden hour', 'fog')).toBe('golden hour and foggy')
+    expect(describeSky('daylight', 'rain')).toBe('raining')
+    expect(weatherOverride('storm')).toMatchObject({ storm: 1 })
+    expect(weatherOverride('nonsense')).toBeNull()
+  })
+})

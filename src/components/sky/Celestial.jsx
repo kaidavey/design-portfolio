@@ -42,21 +42,27 @@ function Moon({ phase }) {
  * night. It sits a little higher the higher the sun is.
  */
 export default function Celestial() {
-  const { altitude, time } = useTheme()
+  const { altitude, time, weather } = useTheme()
   const isNight = altitude < DARK_BELOW
   const lift = Math.max(-1, Math.min(1, altitude / 45)) * 18
   const nearHorizon = Math.max(0, 1 - Math.abs(altitude) / 12)
+  // Heavy cloud, fog and rain veil the sun or moon.
+  const veil = Math.min(
+    0.85,
+    Math.max(0, (weather.cloud - 0.5) * 1.4) + weather.fog * 0.6 + weather.rain * 0.3 + weather.snow * 0.3
+  )
 
   return (
     <div className="celestial" style={{ transform: `translateY(${-lift}px)` }} aria-hidden="true">
       <div
         className="celestial__sun"
         style={{
-          opacity: isNight ? 0 : 1,
+          opacity: isNight ? 0 : 1 - veil,
           '--sun-warmth': nearHorizon.toFixed(3),
+          filter: `blur(${veil * 8}px)`,
         }}
       />
-      <div className="celestial__moon-wrap" style={{ opacity: isNight ? 1 : 0 }}>
+      <div className="celestial__moon-wrap" style={{ opacity: isNight ? 1 - veil : 0, filter: `blur(${veil * 6}px)` }}>
         <Moon phase={moonPhase(new Date(time))} />
       </div>
     </div>
