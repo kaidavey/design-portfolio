@@ -104,12 +104,12 @@
 }
 
 .hero__bio {
-  max-width: 30ch;
+  max-width: 34ch;
   margin: 0;
   font-family: 'DM Sans', system-ui, sans-serif;
   font-weight: 500;
   letter-spacing: -0.02em;
-  font-size: clamp(1.35rem, 1rem + 1vw, 1.875rem);
+  font-size: clamp(1.125rem, 0.95rem + 0.45vw, 1.375rem);
   line-height: 1.4;
   color: var(--color-text-primary);
   text-wrap: balance;
@@ -152,7 +152,7 @@
 
 .celestial {
   position: relative;
-  width: clamp(96px, 12vw, 132px);
+  width: clamp(80px, 9vw, 112px);
   aspect-ratio: 1;
   transition: transform 1.4s cubic-bezier(0.65, 0, 0.35, 1);
 }
@@ -305,14 +305,6 @@
   display: block;
   width: 100%;
   height: auto;
-  cursor: ew-resize;
-  touch-action: none;
-  outline: none;
-  border-radius: 12px;
-}
-
-.sky-control__curve svg:focus-visible {
-  box-shadow: 0 0 0 2px rgb(255 154 60 / 0.7);
 }
 
 .sky-control__horizon {
@@ -356,15 +348,6 @@
   color: var(--color-text-muted);
 }
 
-.sky-control__now {
-  border: 0;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: rgb(255 154 60 / 0.2);
-  color: var(--color-text-primary);
-  font: inherit;
-  cursor: pointer;
-}
 
 /* On narrow screens the clock sits above the centred dock instead of beside it. */
 @media (max-width: 640px) {

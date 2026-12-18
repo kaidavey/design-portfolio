@@ -15,13 +15,9 @@ function formatTime(ms, timeZone) {
   })
 }
 
-/**
- * The sun's path through the visitor's day, with a dot at the moment the sky
- * is showing. Drag along it to preview any other time of day.
- */
+/** The sun's path through the visitor's day, with a dot at the current moment. */
 function SunCurve() {
-  const { location, now, time, previewTime, setPreviewTime, setMode } = useTheme()
-  const svgRef = useRef(null)
+  const { location, now, time } = useTheme()
 
   // Recompute only when the day or the place changes, not on every tick.
   const dayKey = new Date(now).toDateString()
@@ -49,48 +45,11 @@ function SunCurve() {
   const horizonY = y(0)
   const isUp = nearest.alt > 0
 
-  const timeAt = (clientX) => {
-    const rect = svgRef.current.getBoundingClientRect()
-    const fx = ((clientX - rect.left) / rect.width) * W
-    const f = Math.min(1, Math.max(0, (fx - PAD_X) / (W - PAD_X * 2)))
-    return day.start + f * span
-  }
-
-  const onPointerDown = (e) => {
-    e.currentTarget.setPointerCapture(e.pointerId)
-    setMode('live')
-    setPreviewTime(timeAt(e.clientX))
-  }
-  const onPointerMove = (e) => {
-    if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
-    setPreviewTime(timeAt(e.clientX))
-  }
-
   const labelX = Math.min(W - 40, Math.max(40, dotX))
 
   return (
     <div className="sky-control__curve">
-      <svg
-        ref={svgRef}
-        viewBox={`0 0 ${W} ${H}`}
-        role="slider"
-        aria-label="Preview the sky at another time of day"
-        aria-valuemin={0}
-        aria-valuemax={1440}
-        aria-valuenow={Math.round((clampedTime - day.start) / 60000)}
-        aria-valuetext={formatTime(clampedTime, location.timeZone)}
-        tabIndex={0}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onKeyDown={(e) => {
-          const stepMs = (e.shiftKey ? 60 : 15) * 60000
-          if (e.key === 'ArrowRight') setPreviewTime(Math.min(day.start + span, time + stepMs))
-          else if (e.key === 'ArrowLeft') setPreviewTime(Math.max(day.start, time - stepMs))
-          else return
-          e.preventDefault()
-          setMode('live')
-        }}
-      >
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`The sun's path today. It is ${formatTime(clampedTime, location.timeZone)}.`}>
         <line
           x1={PAD_X}
           x2={W - PAD_X}
@@ -111,13 +70,6 @@ function SunCurve() {
       </svg>
       <div className="sky-control__meta">
         <span>{day.sunrise ? `↑ ${formatTime(day.sunrise, location.timeZone)}` : ''}</span>
-        {previewTime !== null ? (
-          <button type="button" className="sky-control__now" onClick={() => setPreviewTime(null)}>
-            Back to now
-          </button>
-        ) : (
-          <span>Drag to change the time</span>
-        )}
         <span>{day.sunset ? `↓ ${formatTime(day.sunset, location.timeZone)}` : ''}</span>
       </div>
     </div>
@@ -129,7 +81,7 @@ function SunCurve() {
  * Live follows the real sky over the visitor's location.
  */
 export default function SkyControl() {
-  const { mode, setMode, time, location, setPreviewTime } = useTheme()
+  const { mode, setMode, time, location } = useTheme()
   const [open, setOpen] = useState(false)
   const rootRef = useRef(null)
 
@@ -148,11 +100,6 @@ export default function SkyControl() {
       document.removeEventListener('keydown', onKey)
     }
   }, [open])
-
-  // Closing the panel lets go of any preview and returns to the real time.
-  useEffect(() => {
-    if (!open) setPreviewTime(null)
-  }, [open, setPreviewTime])
 
   return (
     <div ref={rootRef} className="sky-control">

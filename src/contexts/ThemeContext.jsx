@@ -93,11 +93,10 @@ function useNow() {
 
 export function ThemeProvider({ children }) {
   const [mode, setModeState] = useState(readStoredMode)
-  const [previewTime, setPreviewTime] = useState(null)
   const location = useVisitorLocation()
   const now = useNow()
 
-  const time = previewTime ?? now
+  const time = now
   const liveAltitude = useMemo(
     () => sunAltitude(new Date(time), location.lat, location.lon),
     [time, location.lat, location.lon]
@@ -113,7 +112,6 @@ export function ThemeProvider({ children }) {
   const setMode = useCallback((next) => {
     if (!MODES.includes(next)) return
     setModeState(next)
-    if (next !== 'live') setPreviewTime(null)
     try {
       localStorage.setItem('themeMode', next)
     } catch {
@@ -138,8 +136,6 @@ export function ThemeProvider({ children }) {
     location,
     now,
     time,
-    previewTime,
-    setPreviewTime,
     altitude,
   }
 

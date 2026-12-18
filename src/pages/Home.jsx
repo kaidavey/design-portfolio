@@ -169,7 +169,7 @@ function CaseStudyCard({ caseStudy, concealed }) {
 }
 
 export default function Home() {
-  const { caseStudies, loading } = useCaseStudies()
+  const { caseStudies, loading, error } = useCaseStudies()
 
   // Arrival from a case study: the container the reader just closed, flying
   // back down into its cover. Unlike the outbound morph nothing else on the
@@ -198,6 +198,14 @@ export default function Home() {
       {loading ? (
         <div className="flex items-center justify-center py-24">
           <div className="text-lg text-gray-400">Hold tight...</div>
+        </div>
+      ) : error || caseStudies.length === 0 ? (
+        // Said out loud rather than left blank: an empty page below the hero
+        // reads as broken, and usually means Sanity refused this domain.
+        <div id="work" className="flex items-center justify-center py-24 scroll-mt-[72px]">
+          <p className="text-body [color:var(--color-text-muted)]">
+            {error ? "Projects couldn't load right now." : 'No projects yet.'}
+          </p>
         </div>
       ) : (
         <div id="work" className="grid grid-cols-1 @md:grid-cols-2 gap-9 pt-[36px] pb-[128px] scroll-mt-[72px]">
