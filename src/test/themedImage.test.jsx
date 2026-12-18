@@ -131,7 +131,7 @@ describe('switching theme', () => {
 
   test('swaps the file on the element already on screen', () => {
     // The default "live" mode follows the real sun; pin the start to light.
-    localStorage.setItem('themeMode', 'light')
+    sessionStorage.setItem('themeMode', 'light')
     render(
       <ThemeProvider>
         <Toggle />

@@ -2,9 +2,26 @@ import { useEffect, useRef } from 'react'
 import { VERTEX, FRAGMENT } from './weatherShader'
 
 const UNIFORMS = [
-  'uRes', 'uTime', 'uCloud', 'uRain', 'uSnow', 'uFog', 'uStorm', 'uFlash',
-  'uLight', 'uWarm', 'uWind', 'uTop', 'uMid', 'uBottom',
+  'uRes', 'uTime', 'uLow', 'uMidC', 'uHigh', 'uRain', 'uSnow', 'uFog', 'uStorm', 'uFlash',
+  'uSunAlt', 'uLight', 'uWind', 'uTrail', 'uTrailAge', 'uTop', 'uMid', 'uBottom',
 ]
+
+const LAYERS = ['low', 'mid', 'high', 'rain', 'snow', 'fog', 'storm']
+
+// Contrails: a plane crosses every minute or two in fair daylight. Its line
+// takes ~20 s to draw across, then spreads and fades over ~50 s.
+const TRAIL_DRAW_S = 20
+const TRAIL_FADE_S = 50
+
+function newTrail() {
+  const fromLeft = Math.random() < 0.5
+  return {
+    x: fromLeft ? -0.05 : 1.05,
+    y: 0.55 + Math.random() * 0.4,
+    angle: (fromLeft ? 0 : Math.PI) + (Math.random() - 0.5) * 0.7,
+    born: null,
+  }
+}
 
 // Rendered below full resolution: the weather is soft, and this keeps the
 // fragment shader cheap on large and high-density screens.
@@ -81,11 +98,11 @@ export default function WeatherCanvas({ weather, skyRef }) {
     window.addEventListener('resize', resize)
 
     // Start from the first reading rather than easing in from nothing.
-    const shown = { cloud: 0, rain: 0, snow: 0, fog: 0, storm: 0, wind: [1, 0] }
-    Object.assign(shown, {
-      cloud: weather.cloud, rain: weather.rain, snow: weather.snow, fog: weather.fog, storm: weather.storm,
-      wind: windVector(weather.windSpeed, weather.windDirection),
-    })
+    const shown = Object.fromEntries(LAYERS.map((key) => [key, weather[key] ?? 0]))
+    shown.wind = windVector(weather.windSpeed, weather.windDirection)
+
+    let trail = null
+    let nextTrail = performance.now() + 8000 + Math.random() * 20000
 
     let flash = 0
     let nextStrike = performance.now() + 3000
@@ -98,7 +115,7 @@ export default function WeatherCanvas({ weather, skyRef }) {
       last = ms
       const t = target.current
       const k = 1 - Math.exp(-dt * 0.8)
-      for (const key of ['cloud', 'rain', 'snow', 'fog', 'storm']) {
+      for (const key of LAYERS) {
         shown[key] += ((t[key] ?? 0) - shown[key]) * k
       }
       const wind = windVector(t.windSpeed, t.windDirection)
@@ -112,7 +129,23 @@ export default function WeatherCanvas({ weather, skyRef }) {
       flash = Math.max(0, flash - dt * 3.2)
       const flicker = flash > 0 ? flash * (0.6 + 0.4 * Math.sin(ms * 0.06)) : 0
 
-      const active = shown.cloud + shown.rain + shown.snow + shown.fog + flicker > 0.03
+      // Contrails only show in mostly clear daylight with little low cloud.
+      const sky = skyRef.current
+      const fair = sky.light > 0.4 && shown.low < 0.6 && shown.high < 0.7 && shown.rain + shown.snow + shown.fog < 0.05
+      if (!trail && fair && !reduced && ms > nextTrail) trail = { ...newTrail(), born: ms }
+      let trailHead = 0
+      let trailAge = 1
+      if (trail) {
+        const age = (ms - trail.born) / 1000
+        trailHead = Math.min(1.6, (age / TRAIL_DRAW_S) * 1.6)
+        trailAge = Math.max(0, (age - TRAIL_DRAW_S * 0.6) / TRAIL_FADE_S)
+        if (trailAge >= 1) {
+          trail = null
+          nextTrail = ms + 45000 + Math.random() * 90000
+        }
+      }
+
+      const active = shown.low + shown.mid + shown.high + shown.rain + shown.snow + shown.fog + flicker + (trail ? 1 : 0) > 0.03
       if (!active) {
         if (!idle) {
           gl.clearColor(0, 0, 0, 0)
@@ -121,17 +154,20 @@ export default function WeatherCanvas({ weather, skyRef }) {
         }
       } else {
         idle = false
-        const sky = skyRef.current
         gl.uniform2f(u.uRes, canvas.width, canvas.height)
         gl.uniform1f(u.uTime, reduced ? 40 : ms / 1000)
-        gl.uniform1f(u.uCloud, shown.cloud)
+        gl.uniform1f(u.uLow, shown.low)
+        gl.uniform1f(u.uMidC, shown.mid)
+        gl.uniform1f(u.uHigh, shown.high)
         gl.uniform1f(u.uRain, shown.rain)
         gl.uniform1f(u.uSnow, shown.snow)
         gl.uniform1f(u.uFog, shown.fog)
         gl.uniform1f(u.uStorm, shown.storm)
         gl.uniform1f(u.uFlash, flicker)
+        gl.uniform1f(u.uSunAlt, sky.alt)
         gl.uniform1f(u.uLight, sky.light)
-        gl.uniform1f(u.uWarm, sky.glow)
+        gl.uniform4f(u.uTrail, trail?.x ?? 0, trail?.y ?? 0, trail?.angle ?? 0, trailHead)
+        gl.uniform1f(u.uTrailAge, trailAge)
         gl.uniform2f(u.uWind, shown.wind[0], shown.wind[1])
         gl.uniform3fv(u.uTop, sky.rgb.top)
         gl.uniform3fv(u.uMid, sky.rgb.mid)

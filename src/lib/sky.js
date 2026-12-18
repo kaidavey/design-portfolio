@@ -62,7 +62,7 @@ const mix = (a, b, f) => a.map((v, i) => v + (b[i] - v) * f)
 
 /** Colours, star visibility and horizon glow for a given sun altitude. */
 export function skyAt(alt) {
-  const clamped = Math.max(-90, Math.min(90, alt))
+  const clamped = Number.isFinite(alt) ? Math.max(-90, Math.min(90, alt)) : 0
   let i = 1
   while (i < LAB_STOPS.length - 1 && LAB_STOPS[i].alt < clamped) i++
   const a = LAB_STOPS[i - 1]
@@ -74,6 +74,7 @@ export function skyAt(alt) {
   const bottom = oklabToRgb(mix(a.bottom, b.bottom, f))
 
   return {
+    alt: clamped,
     top: toCss(top),
     mid: toCss(mid),
     bottom: toCss(bottom),

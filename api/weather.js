@@ -11,6 +11,8 @@ const CURRENT_FIELDS = [
   'weather_code',
   'cloud_cover',
   'cloud_cover_low',
+  'cloud_cover_mid',
+  'cloud_cover_high',
   'precipitation',
   'wind_speed_10m',
   'wind_direction_10m',
@@ -19,6 +21,11 @@ const CURRENT_FIELDS = [
 export const CLEAR = {
   condition: 'clear',
   cloud: 0.05,
+  // Cover by height, 0-1. Low: cumulus to stratus. Mid: altocumulus to
+  // altostratus. High: cirrus to cirrostratus.
+  low: 0,
+  mid: 0,
+  high: 0.05,
   rain: 0,
   snow: 0,
   fog: 0,
@@ -43,20 +50,42 @@ function fromCode(code) {
   return { condition: 'clear', cloud: 0.05 }
 }
 
+const pct = (v) => (Number.isFinite(v) ? Math.min(1, Math.max(0, v / 100)) : null)
+
 export function normalizeWeather(json) {
   const c = json?.current
   if (!c || typeof c.weather_code !== 'number') return CLEAR
 
   const base = fromCode(c.weather_code)
-  const measuredCloud = Number.isFinite(c.cloud_cover) ? c.cloud_cover / 100 : base.cloud
-  // Low cloud hugging the ground reads as haze even when the code says clear.
-  const lowCloud = Number.isFinite(c.cloud_cover_low) ? c.cloud_cover_low / 100 : 0
+  const total = pct(c.cloud_cover) ?? base.cloud
+  let low = pct(c.cloud_cover_low)
+  let mid = pct(c.cloud_cover_mid)
+  let high = pct(c.cloud_cover_high)
+
+  // Some models only report total cover: put it all in the low layer.
+  if (low === null && mid === null && high === null) {
+    low = total
+    mid = 0
+    high = 0
+  }
+  low ??= 0
+  mid ??= 0
+  high ??= 0
+
+  // Rain, snow and storms come from a thick low deck (nimbostratus,
+  // cumulonimbus) whatever the layer readings say.
+  const precipitating = (base.rain ?? 0) > 0 || (base.snow ?? 0) > 0
+  if (precipitating) low = Math.max(low, base.cloud)
 
   return {
     ...CLEAR,
     ...base,
-    cloud: Math.max(measuredCloud, base.condition === 'clear' || base.condition === 'partly cloudy' ? 0 : base.cloud),
-    fog: Math.max(base.fog ?? 0, lowCloud > 0.9 ? 0.25 : 0),
+    cloud: Math.max(total, precipitating ? base.cloud : 0),
+    low,
+    mid,
+    high,
+    // Ground-hugging low cloud reads as haze even when the code says clear.
+    fog: Math.max(base.fog ?? 0, low > 0.95 && !precipitating ? 0.25 : 0),
     windSpeed: Number.isFinite(c.wind_speed_10m) ? c.wind_speed_10m : CLEAR.windSpeed,
     windDirection: Number.isFinite(c.wind_direction_10m) ? c.wind_direction_10m : CLEAR.windDirection,
   }

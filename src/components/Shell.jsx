@@ -1,7 +1,6 @@
 import NavBar from './core/NavBar'
 import { HOME_LAYOUT } from '../config/homeLayout'
 import SkyBackground from './sky/SkyBackground'
-import SkyControl from './sky/SkyControl'
 import './sky/sky.css'
 
 /**
@@ -12,7 +11,7 @@ import './sky/sky.css'
  * - Bottom dock with NavBar
  * - Container with @container context
  * - Swappable header slot
- * - Optional live sky background and Light/Dark/Live control (`sky`)
+ * - Optional live sky background (`sky`)
  */
 export default function Shell({ header, children, isExpanded = false, preventScroll = false, isHome = false, sky = false }) {
   // Apply home layout CSS variables if this is the home page
@@ -28,7 +27,6 @@ export default function Shell({ header, children, isExpanded = false, preventScr
   return (
     <div className={`shell ${preventScroll ? 'shell--no-scroll' : ''} ${sky ? 'shell--sky' : ''}`}>
       {sky ? <SkyBackground /> : <div className="shell__bg" aria-hidden="true" />}
-      {sky && <SkyControl />}
 
       {/* Bottom dock */}
       <nav className="shell__dock" aria-label="Site navigation">

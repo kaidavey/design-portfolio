@@ -11,7 +11,6 @@ import MorphOverlay from '../components/MorphOverlay'
 import NowPlaying from '../components/NowPlaying'
 import CaseStudyCover from '../components/CaseStudyCover'
 import ProgressiveBlur from '../components/core/ProgressiveBlur'
-import Celestial from '../components/sky/Celestial'
 import { useTheme } from '../contexts/ThemeContext'
 import { skyPhaseName } from '../lib/sun'
 import { describeSky } from '../lib/weather'
@@ -60,8 +59,8 @@ function measureCoverDestination({ slug, homeScroll }) {
   })
 }
 
-// Full-screen opening: the sun or moon over the visitor's own sky, a short
-// bio, and a cue to scroll down to the work.
+// Full-screen opening over the visitor's own sky: a short bio, and a cue to
+// scroll down to the work.
 function Hero() {
   const { location, time, altitude, mode, weather } = useTheme()
 
@@ -75,16 +74,10 @@ function Hero() {
 
   return (
     <section className="hero">
-      <Celestial />
-
       <p className="hero__bio">
         Kai Davey is a design engineer studying computer science at UCLA.{' '}
-        {mode === 'live' ? (
-          <span className="hero__accent">
-            It's {clock}{where}, {sky} where you are.
-          </span>
-        ) : (
-          <span className="hero__accent">The sky here follows yours. Set it to Live in the corner.</span>
+        {mode === 'live' && (
+          <span className="hero__accent">It's {clock}{where}, {sky} where you are.</span>
         )}
       </p>
 

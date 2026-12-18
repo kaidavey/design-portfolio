@@ -35,9 +35,11 @@ function validTimeZone(tz) {
   }
 }
 
+// A manual light or dark choice lasts for the visit; every new visit opens
+// on the live sky.
 function readStoredMode() {
   try {
-    const stored = localStorage.getItem('themeMode')
+    const stored = sessionStorage.getItem('themeMode')
     if (MODES.includes(stored)) return stored
   } catch {
     // Storage blocked: fall through to the default.
@@ -106,7 +108,9 @@ function useWeather(location) {
       fetch(`/api/weather?lat=${lat}&lon=${lon}`)
         .then((res) => (res.ok ? res.json() : null))
         .then((w) => {
-          if (!cancelled && w && typeof w.cloud === 'number') setWeather(w)
+          if (cancelled || !w || typeof w.cloud !== 'number') return
+          // An older cached answer may lack per-height cover: treat it as low.
+          setWeather({ low: w.cloud, mid: 0, high: 0, ...w })
         })
         .catch(() => {
           // Keep whatever we had: the sky still works clear.
@@ -145,7 +149,9 @@ export function ThemeProvider({ children }) {
   )
 
   const altitude = mode === 'live' ? liveAltitude : FIXED_ALTITUDE[mode]
-  const theme = mode === 'live' ? (liveAltitude < DARK_BELOW ? 'dark' : 'light') : mode
+  // A storm darkens the sky enough to need light text, even at midday.
+  const liveDark = liveAltitude < DARK_BELOW || (weather.storm ?? 0) >= 0.5
+  const theme = mode === 'live' ? (liveDark ? 'dark' : 'light') : mode
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme)
@@ -155,7 +161,7 @@ export function ThemeProvider({ children }) {
     if (!MODES.includes(next)) return
     setModeState(next)
     try {
-      localStorage.setItem('themeMode', next)
+      sessionStorage.setItem('themeMode', next)
     } catch {
       // Storage blocked: the choice lasts for this visit only.
     }
@@ -163,10 +169,13 @@ export function ThemeProvider({ children }) {
 
   // Kept for older callers that only know about light and dark.
   const setTheme = useCallback((next) => setMode(next), [setMode])
-  const toggleTheme = useCallback(
-    () => setMode(theme === 'dark' ? 'light' : 'dark'),
-    [setMode, theme]
-  )
+  // Flips light and dark; flipping back to whatever the real sky shows
+  // returns to Live rather than pinning that theme.
+  const liveTheme = liveDark ? 'dark' : 'light'
+  const toggleTheme = useCallback(() => {
+    const next = theme === 'dark' ? 'light' : 'dark'
+    setMode(mode !== 'live' && next === liveTheme ? 'live' : next)
+  }, [setMode, theme, mode, liveTheme])
 
   const value = {
     theme,

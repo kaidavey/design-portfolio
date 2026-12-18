@@ -96,3 +96,80 @@ describe('weather', () => {
     expect(weatherOverride('nonsense')).toBeNull()
   })
 })
+
+describe('surviving any sky', () => {
+  const inRange = (w) => {
+    for (const key of ['cloud', 'low', 'mid', 'high', 'rain', 'snow', 'fog', 'storm']) {
+      expect(Number.isFinite(w[key]), key).toBe(true)
+      expect(w[key], key).toBeGreaterThanOrEqual(0)
+      expect(w[key], key).toBeLessThanOrEqual(1)
+    }
+    expect(Number.isFinite(w.windSpeed)).toBe(true)
+    expect(Number.isFinite(w.windDirection)).toBe(true)
+  }
+
+  test('every WMO weather code gives drawable values', async () => {
+    const { normalizeWeather } = await import('../../api/weather')
+    for (let code = 0; code <= 99; code++) {
+      inRange(normalizeWeather({ current: { weather_code: code, cloud_cover: 50, cloud_cover_low: 20, cloud_cover_mid: 40, cloud_cover_high: 90 } }))
+    }
+  })
+
+  test('missing, partial or nonsense readings never break it', async () => {
+    const { normalizeWeather } = await import('../../api/weather')
+    inRange(normalizeWeather({ current: { weather_code: 3 } }))
+    inRange(normalizeWeather({ current: { weather_code: 61, cloud_cover: null, wind_speed_10m: 'fast' } }))
+    inRange(normalizeWeather({ current: { weather_code: 2, cloud_cover: 250, cloud_cover_high: -40 } }))
+    inRange(normalizeWeather({}))
+    inRange(normalizeWeather('not json'))
+    // Total cover only: it all goes in the low layer.
+    expect(normalizeWeather({ current: { weather_code: 3, cloud_cover: 80 } })).toMatchObject({ low: 0.8, mid: 0, high: 0 })
+  })
+
+  test('rain and storms always sit under a thick low deck', async () => {
+    const { normalizeWeather } = await import('../../api/weather')
+    const w = normalizeWeather({ current: { weather_code: 95, cloud_cover: 40, cloud_cover_low: 10, cloud_cover_mid: 0, cloud_cover_high: 0 } })
+    expect(w.low).toBe(1)
+    expect(w.storm).toBe(1)
+  })
+
+  test('an outage at the weather service falls back to a clear sky', async () => {
+    const { GET, CLEAR } = await import('../../api/weather')
+    const realFetch = globalThis.fetch
+    globalThis.fetch = () => Promise.reject(new Error('offline'))
+    try {
+      const res = await GET(new Request('https://example.test/api/weather?lat=34.1&lon=-118.4'))
+      expect(await res.json()).toMatchObject({ ...CLEAR, unavailable: true })
+      const bad = await GET(new Request('https://example.test/api/weather?lat=abc'))
+      expect(bad.status).toBe(400)
+    } finally {
+      globalThis.fetch = realFetch
+    }
+  })
+
+  test('every cloud type has a preset to preview it', async () => {
+    const { PRESET_NAMES, weatherOverride } = await import('../lib/weather')
+    for (const name of ['cirrus', 'cirrostratus', 'altocumulus', 'altostratus', 'cumulus', 'stratocumulus', 'stratus', 'fog', 'rain', 'snow', 'storm']) {
+      expect(PRESET_NAMES).toContain(name)
+      inRange(weatherOverride(name))
+    }
+  })
+
+  test('polar night and midnight sun have no sunrise or sunset, and no errors', () => {
+    const svalbard = { lat: 78.22, lon: 15.65, tz: 'Arctic/Longyearbyen' }
+    const winter = sunDay(new Date(Date.UTC(2026, 11, 21, 12)), svalbard.lat, svalbard.lon, svalbard.tz)
+    expect(winter.sunrise).toBeNull()
+    expect(winter.points.every((p) => p.alt < 0)).toBe(true)
+    const summer = sunDay(new Date(Date.UTC(2026, 5, 21, 12)), svalbard.lat, svalbard.lon, svalbard.tz)
+    expect(summer.sunset).toBeNull()
+    expect(summer.points.every((p) => p.alt > 0)).toBe(true)
+  })
+
+  test('sky colours hold at every sun altitude, including out-of-range input', () => {
+    for (const alt of [-200, -90, -18, -6, -0.5, 0, 0.5, 6, 45, 90, 200, NaN]) {
+      const sky = skyAt(alt)
+      expect(sky.top).toMatch(/^rgb\(\d+ \d+ \d+\)$/)
+      expect(sky.rgb.mid.every((c) => c >= 0 && c <= 1)).toBe(true)
+    }
+  })
+})

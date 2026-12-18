@@ -32,7 +32,8 @@ export default function SkyBackground() {
       el.style.setProperty('--sky-bottom', sky.bottom)
       el.style.setProperty('--sky-glow', sky.glow.toFixed(3))
       // Cloud cover hides the stars.
-      starsRef.current = sky.stars * (1 - Math.min(1, weather.cloud * 1.1 + weather.fog))
+      const cover = Math.max(weather.low, weather.mid, weather.high * 0.6)
+      starsRef.current = sky.stars * (1 - Math.min(1, cover * 1.1 + weather.fog))
       skyRef.current = sky
     }
 
@@ -56,7 +57,7 @@ export default function SkyBackground() {
     }
     frame = requestAnimationFrame(step)
     return () => cancelAnimationFrame(frame)
-  }, [altitude, weather.cloud, weather.fog])
+  }, [altitude, weather.low, weather.mid, weather.high, weather.fog])
 
   return (
     <div ref={rootRef} className="sky" aria-hidden="true">
