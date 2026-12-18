@@ -148,3 +148,35 @@
 @media (prefers-reduced-motion: reduce) {
   .hero__cue svg { animation: none; }
 }
+
+/* Volumetric sky: fades in over the 2D one once its first frames settle. */
+.sky-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 1.1s ease;
+}
+
+.sky-layer--in {
+  opacity: 1;
+}
+
+.sky--volumetric {
+  background: #000;
+}
+
+.sky__volumetric {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sky-layer {
+    transition: none;
+  }
+}

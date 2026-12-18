@@ -1,72 +1,87 @@
-import { useEffect, useRef } from 'react'
+import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { useTheme } from '../../contexts/ThemeContext'
-import { skyAt } from '../../lib/sky'
-import StarField from './StarField'
-import WeatherCanvas from './WeatherCanvas'
+import { chooseRenderer, rememberFallback, suitsVolumetric } from './capability.js'
+import FlatSky from './flat/FlatSky.jsx'
 
-const EASE_MS = 1400
-const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2)
+const VolumetricSky = lazy(() => import('./volumetric/VolumetricSky.jsx'))
+
+/** How long the 2D sky stays underneath while the volumetric one fades in. */
+const CROSSFADE_MS = 1200
+
+/** Falls back to the 2D sky if the volumetric chunk fails to load or render. */
+class FallbackBoundary extends Component {
+  state = { failed: false }
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+  componentDidCatch(error) {
+    this.props.onFail(error)
+  }
+  render() {
+    return this.state.failed ? null : this.props.children
+  }
+}
 
 /**
- * The full-screen live sky. The sun's altitude drives every colour; when it
- * changes (a mode switch, the clock ticking past sunset) the sky eases to the new
- * value instead of cutting. Colours are written straight to CSS variables on
- * the element so the animation never re-renders React.
+ * The full-screen live sky. The volumetric renderer is used where the device
+ * and the weather suit it; the 2D one everywhere else, while the volumetric
+ * one loads, and if it fails or runs slowly.
  */
 export default function SkyBackground() {
-  const { altitude, weather } = useTheme()
-  const rootRef = useRef(null)
-  const shown = useRef(altitude)
-  const starsRef = useRef(skyAt(altitude).stars)
-  // The sky as currently shown, read every frame by the weather layer.
-  const skyRef = useRef(skyAt(altitude))
+  const { altitude, sky, sun, location } = useTheme()
+  const [choice, setChoice] = useState(chooseRenderer)
+  const [ready, setReady] = useState(false)
+  const [flatGone, setFlatGone] = useState(false)
 
+  const volumetric = choice.renderer === 'volumetric' && suitsVolumetric(sky)
+  // In Light and Dark mode the sun is pinned to a fixed height, but it
+  // still stands in its real direction.
+  const shownSun = useMemo(() => ({ altitude, azimuth: sun.azimuth }), [altitude, sun.azimuth])
+
+  const fail = useCallback((error) => {
+    if (import.meta.env.DEV) console.warn('[sky] using the 2D sky:', error?.message ?? error)
+    rememberFallback()
+    setChoice({ renderer: 'flat' })
+  }, [])
+
+  // Leaving the volumetric sky (the weather turned to rain, say) resets the
+  // fade, so coming back fades in again rather than flashing.
   useEffect(() => {
-    const el = rootRef.current
-    if (!el) return
+    if (volumetric) return
+    setReady(false)
+    setFlatGone(false)
+  }, [volumetric])
 
-    const paint = (alt) => {
-      const sky = skyAt(alt)
-      el.style.setProperty('--sky-top', sky.top)
-      el.style.setProperty('--sky-mid', sky.mid)
-      el.style.setProperty('--sky-bottom', sky.bottom)
-      el.style.setProperty('--sky-glow', sky.glow.toFixed(3))
-      // Cloud cover hides the stars.
-      const cover = Math.max(weather.low, weather.mid, weather.high * 0.6)
-      starsRef.current = sky.stars * (1 - Math.min(1, cover * 1.1 + weather.fog))
-      skyRef.current = sky
-    }
+  // Keep the 2D sky underneath until the volumetric one has faded in.
+  useEffect(() => {
+    if (!volumetric || !ready) return
+    const id = setTimeout(() => setFlatGone(true), CROSSFADE_MS)
+    return () => clearTimeout(id)
+  }, [volumetric, ready])
 
-    const from = shown.current
-    const to = altitude
-    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-
-    if (reduced || Math.abs(to - from) < 0.05) {
-      shown.current = to
-      paint(to)
-      return
-    }
-
-    let frame
-    const start = performance.now()
-    const step = (nowMs) => {
-      const t = Math.min(1, (nowMs - start) / EASE_MS)
-      shown.current = from + (to - from) * easeInOut(t)
-      paint(shown.current)
-      if (t < 1) frame = requestAnimationFrame(step)
-    }
-    frame = requestAnimationFrame(step)
-    return () => cancelAnimationFrame(frame)
-  }, [altitude, weather.low, weather.mid, weather.high, weather.fog])
+  const showFlat = !volumetric || !flatGone
 
   return (
-    <div ref={rootRef} className="sky" aria-hidden="true">
-      <div className="sky__gradient" />
-      <StarField opacityRef={starsRef} />
-      <div className="sky__drift sky__drift--a" />
-      <div className="sky__drift sky__drift--b" />
-      <div className="sky__glow" />
-      <WeatherCanvas weather={weather} skyRef={skyRef} />
-    </div>
+    <>
+      {showFlat && <FlatSky altitude={altitude} sky={sky} />}
+      {volumetric && (
+        <div className={`sky-layer ${ready ? 'sky-layer--in' : ''}`}>
+          <FallbackBoundary onFail={fail}>
+            <Suspense fallback={null}>
+              <VolumetricSky
+                sky={sky}
+                sun={shownSun}
+                location={location}
+                quality={choice.quality}
+                watchdog={!choice.forced}
+                still={Boolean(choice.still)}
+                onReady={() => setReady(true)}
+                onFail={fail}
+              />
+            </Suspense>
+          </FallbackBoundary>
+        </div>
+      )}
+    </>
   )
 }

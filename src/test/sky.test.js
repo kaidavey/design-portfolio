@@ -1,5 +1,6 @@
-import { sunAltitude, moonPhase, sunDay, localMidnight, skyPhaseName } from '../lib/sun'
-import { skyAt } from '../lib/sky'
+import { sunAltitude, sunPosition, moonPhase, sunDay, localMidnight, skyPhaseName } from '../lib/sky/sun'
+import { skyAt } from '../lib/sky/palette'
+import { destination, distanceKm } from '../lib/sky/geo'
 import { readGeo } from '../../api/geo'
 
 const LA = { lat: 34.0689, lon: -118.4452, tz: 'America/Los_Angeles' }
@@ -30,6 +31,17 @@ describe('sun', () => {
     // Full moon: 24 Dec 2026, about 01:28 UTC.
     const phase = moonPhase(new Date(Date.UTC(2026, 11, 24, 1, 28)))
     expect(Math.abs(phase - 0.5)).toBeLessThan(0.03)
+  })
+
+  test('sets in the west and rises in the east', () => {
+    // LA, 21 Jun 2026, a few minutes before sunset (20:08 PDT) and after sunrise (05:42).
+    const evening = sunPosition(new Date(Date.UTC(2026, 5, 22, 3, 0)), LA.lat, LA.lon)
+    const morning = sunPosition(new Date(Date.UTC(2026, 5, 21, 13, 0)), LA.lat, LA.lon)
+    // Midsummer: the sun sets well north of west (~300°) and rises north of east (~60°).
+    expect(evening.azimuth).toBeGreaterThan(290)
+    expect(evening.azimuth).toBeLessThan(305)
+    expect(morning.azimuth).toBeGreaterThan(55)
+    expect(morning.azimuth).toBeLessThan(75)
   })
 
   test('names the phases of the sky', () => {
@@ -75,86 +87,7 @@ describe('geo endpoint', () => {
   })
 })
 
-describe('weather', () => {
-  test('maps Open-Meteo readings to what the shader draws', async () => {
-    const { normalizeWeather, CLEAR } = await import('../../api/weather')
-    const rain = normalizeWeather({ current: { weather_code: 63, cloud_cover: 100, cloud_cover_low: 80, wind_speed_10m: 22, wind_direction_10m: 200 } })
-    expect(rain).toMatchObject({ condition: 'rain', rain: 0.65, cloud: 1, windSpeed: 22, windDirection: 200 })
-
-    expect(normalizeWeather({ current: { weather_code: 45, cloud_cover: 100 } })).toMatchObject({ condition: 'fog', fog: 0.85 })
-    expect(normalizeWeather({ current: { weather_code: 96, cloud_cover: 100 } })).toMatchObject({ condition: 'storm', storm: 1 })
-    expect(normalizeWeather({ current: { weather_code: 0, cloud_cover: 10 } })).toMatchObject({ condition: 'clear', cloud: 0.1 })
-    expect(normalizeWeather(null)).toEqual(CLEAR)
-  })
-
-  test('describes the sky in plain words for the hero line', async () => {
-    const { describeSky, weatherOverride } = await import('../lib/weather')
-    expect(describeSky('golden hour', 'clear')).toBe('golden hour')
-    expect(describeSky('golden hour', 'fog')).toBe('golden hour and foggy')
-    expect(describeSky('daylight', 'rain')).toBe('raining')
-    expect(weatherOverride('storm')).toMatchObject({ storm: 1 })
-    expect(weatherOverride('nonsense')).toBeNull()
-  })
-})
-
-describe('surviving any sky', () => {
-  const inRange = (w) => {
-    for (const key of ['cloud', 'low', 'mid', 'high', 'rain', 'snow', 'fog', 'storm']) {
-      expect(Number.isFinite(w[key]), key).toBe(true)
-      expect(w[key], key).toBeGreaterThanOrEqual(0)
-      expect(w[key], key).toBeLessThanOrEqual(1)
-    }
-    expect(Number.isFinite(w.windSpeed)).toBe(true)
-    expect(Number.isFinite(w.windDirection)).toBe(true)
-  }
-
-  test('every WMO weather code gives drawable values', async () => {
-    const { normalizeWeather } = await import('../../api/weather')
-    for (let code = 0; code <= 99; code++) {
-      inRange(normalizeWeather({ current: { weather_code: code, cloud_cover: 50, cloud_cover_low: 20, cloud_cover_mid: 40, cloud_cover_high: 90 } }))
-    }
-  })
-
-  test('missing, partial or nonsense readings never break it', async () => {
-    const { normalizeWeather } = await import('../../api/weather')
-    inRange(normalizeWeather({ current: { weather_code: 3 } }))
-    inRange(normalizeWeather({ current: { weather_code: 61, cloud_cover: null, wind_speed_10m: 'fast' } }))
-    inRange(normalizeWeather({ current: { weather_code: 2, cloud_cover: 250, cloud_cover_high: -40 } }))
-    inRange(normalizeWeather({}))
-    inRange(normalizeWeather('not json'))
-    // Total cover only: it all goes in the low layer.
-    expect(normalizeWeather({ current: { weather_code: 3, cloud_cover: 80 } })).toMatchObject({ low: 0.8, mid: 0, high: 0 })
-  })
-
-  test('rain and storms always sit under a thick low deck', async () => {
-    const { normalizeWeather } = await import('../../api/weather')
-    const w = normalizeWeather({ current: { weather_code: 95, cloud_cover: 40, cloud_cover_low: 10, cloud_cover_mid: 0, cloud_cover_high: 0 } })
-    expect(w.low).toBe(1)
-    expect(w.storm).toBe(1)
-  })
-
-  test('an outage at the weather service falls back to a clear sky', async () => {
-    const { GET, CLEAR } = await import('../../api/weather')
-    const realFetch = globalThis.fetch
-    globalThis.fetch = () => Promise.reject(new Error('offline'))
-    try {
-      const res = await GET(new Request('https://example.test/api/weather?lat=34.1&lon=-118.4'))
-      expect(await res.json()).toMatchObject({ ...CLEAR, unavailable: true })
-      const bad = await GET(new Request('https://example.test/api/weather?lat=abc'))
-      expect(bad.status).toBe(400)
-    } finally {
-      globalThis.fetch = realFetch
-    }
-  })
-
-  test('every cloud type has a preset to preview it', async () => {
-    const { PRESET_NAMES, weatherOverride } = await import('../lib/weather')
-    for (const name of ['cirrus', 'cirrostratus', 'altocumulus', 'altostratus', 'cumulus', 'stratocumulus', 'stratus', 'fog', 'rain', 'snow', 'storm']) {
-      expect(PRESET_NAMES).toContain(name)
-      inRange(weatherOverride(name))
-    }
-  })
-
+describe('sun and colours at the extremes', () => {
   test('polar night and midnight sun have no sunrise or sunset, and no errors', () => {
     const svalbard = { lat: 78.22, lon: 15.65, tz: 'Arctic/Longyearbyen' }
     const winter = sunDay(new Date(Date.UTC(2026, 11, 21, 12)), svalbard.lat, svalbard.lon, svalbard.tz)
@@ -171,5 +104,16 @@ describe('surviving any sky', () => {
       expect(sky.top).toMatch(/^rgb\(\d+ \d+ \d+\)$/)
       expect(sky.rgb.mid.every((c) => c >= 0 && c <= 1)).toBe(true)
     }
+  })
+})
+
+describe('geo helpers', () => {
+  test('walks a bearing and measures it back', () => {
+    const start = { lat: 34.07, lon: -118.44 }
+    const west = destination(start.lat, start.lon, 270, 200)
+    expect(west.lon).toBeLessThan(start.lon)
+    expect(distanceKm(start, west)).toBeCloseTo(200, 0)
+    // Across the antimeridian the longitude wraps instead of passing 180.
+    expect(destination(0, 179.9, 90, 100).lon).toBeLessThan(-179)
   })
 })

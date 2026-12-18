@@ -1,0 +1,119 @@
+import { presetSky, PRESET_NAMES } from '../lib/sky/presets'
+import { CLOUD_KINDS, sanitizeSkyState } from '../lib/sky/state'
+import { toFlatWeather } from '../components/sky/flat/toFlatWeather'
+import { CHANNELS, FIELD_STYLES, MIN_FILTER_WIDTH, hasLook, streakDirection, toVolumetricLayers, windDrift } from '../components/sky/volumetric/layers'
+import { directionAt, groundPosition, pitchFor, upAt } from '../components/sky/volumetric/view'
+import { locationSeed } from '../components/sky/volumetric/VolumetricEngine'
+import { suitsVolumetric } from '../components/sky/capability'
+
+describe('2D renderer adapter', () => {
+  test('flattens typed layers into per-band cover and what is falling', () => {
+    const rain = toFlatWeather(presetSky('rain'))
+    expect(rain.low).toBe(1)
+    expect(rain.rain).toBeGreaterThan(0.5)
+    expect(rain.snow).toBe(0)
+    const snow = toFlatWeather(presetSky('snow'))
+    expect(snow.snow).toBeGreaterThan(0.5)
+    expect(snow.rain).toBe(0)
+  })
+
+  test('passes the sunset forecast through', () => {
+    const fiery = toFlatWeather(presetSky('fiery-sunset'))
+    const dull = toFlatWeather(presetSky('dull-sunset'))
+    expect(fiery.sunset).toBeGreaterThan(dull.sunset)
+    expect(fiery.horizon).toBeGreaterThan(dull.horizon)
+  })
+
+  test('gives finite numbers for every preset', () => {
+    for (const name of PRESET_NAMES) {
+      for (const [key, value] of Object.entries(toFlatWeather(presetSky(name)))) {
+        expect(Number.isFinite(value), `${name}.${key}`).toBe(true)
+      }
+    }
+  })
+})
+
+describe('volumetric layers', () => {
+  test('every cloud kind has a look', () => {
+    for (const kind of Object.keys(CLOUD_KINDS)) expect(hasLook(kind), kind).toBe(true)
+  })
+
+  test('maps each layer to its own channel at its real height, and turns the rest off', () => {
+    const layers = toVolumetricLayers(presetSky('partly-cloudy'))
+    expect(layers.map((l) => l.channel)).toEqual(CHANNELS)
+    const sky = presetSky('partly-cloudy')
+    sky.layers.forEach((layer, i) => {
+      expect(layers[i].altitude).toBe(layer.base)
+      expect(layers[i].height).toBe(layer.top - layer.base)
+      expect(layers[i].field.cover).toBe(layer.cover)
+    })
+    expect(layers[3]).toMatchObject({ height: 0, field: { cover: 0 } })
+  })
+
+  test('no layer can leave a sheet of cloud where coverage is zero', () => {
+    for (const name of PRESET_NAMES) {
+      for (const layer of toVolumetricLayers(presetSky(name))) {
+        if (layer.height > 0) expect(layer.coverageFilterWidth).toBeGreaterThanOrEqual(MIN_FILTER_WIDTH)
+      }
+    }
+  })
+
+  test('cirrus is drawn as wind streaks and cumulus as heaps', () => {
+    expect(toVolumetricLayers(presetSky('cirrus'))[0].field.style).toBe(FIELD_STYLES.streaks)
+    expect(toVolumetricLayers(presetSky('cumulus'))[0].field.style).toBe(FIELD_STYLES.cells)
+  })
+
+  test('streak frequencies keep the texture tileable', () => {
+    for (const name of PRESET_NAMES) {
+      for (const layer of toVolumetricLayers(presetSky(name))) {
+        if (layer.field.style === FIELD_STYLES.streaks) expect(layer.field.frequency % 4).toBe(0)
+      }
+    }
+  })
+
+  test('streaks run downwind on the lattice', () => {
+    expect(streakDirection(270)).toEqual([1, 0]) // from the west, toward the east
+    expect(streakDirection(0)).toEqual([0, -1]) // from the north, toward the south
+    expect(streakDirection(225)).toEqual([1, 1]) // from the southwest
+  })
+
+  test('wind drifts the clouds downwind', () => {
+    const [x, y] = windDrift({ speed: 36, from: 270 })
+    // 10 m/s eastward: a 100 km tile crosses in under three hours.
+    expect(x).toBeCloseTo(1e-4, 10)
+    expect(Math.abs(y)).toBeLessThan(1e-12)
+  })
+
+  test('each place gets its own stable seed', () => {
+    expect(locationSeed(34.07, -118.44)).toBe(locationSeed(34.07, -118.44))
+    expect(locationSeed(34.07, -118.44)).not.toBe(locationSeed(40.7, -74))
+    expect(locationSeed(34.07, -118.44)).toBeGreaterThanOrEqual(0)
+    expect(locationSeed(34.07, -118.44)).toBeLessThan(1)
+  })
+})
+
+describe('volumetric view', () => {
+  test('stands on the ellipsoid and looks where it is told', () => {
+    const p = groundPosition(0, 0, 0)
+    expect(p.x).toBeCloseTo(6378137, 0)
+    expect(directionAt(p, 0, 90).dot(upAt(p))).toBeCloseTo(1, 6)
+    // At (0°, 0°), east is +Y and north is +Z in earth-centred coordinates.
+    expect(directionAt(p, 90, 0).y).toBeCloseTo(1, 6)
+    expect(directionAt(p, 0, 0).z).toBeCloseTo(1, 6)
+  })
+
+  test('tilts up so the horizon sits near the bottom of the frame', () => {
+    expect(pitchFor(60, 0.5)).toBeCloseTo(0, 6)
+    expect(pitchFor(60)).toBeGreaterThan(20)
+    expect(pitchFor(60)).toBeLessThan(30)
+  })
+})
+
+describe('choosing a renderer', () => {
+  test('keeps rain, snow, storms and fog on the 2D sky', () => {
+    expect(suitsVolumetric(presetSky('cumulus'))).toBe(true)
+    expect(suitsVolumetric(presetSky('fiery-sunset'))).toBe(true)
+    for (const name of ['rain', 'snow', 'storm', 'fog', 'drizzle']) expect(suitsVolumetric(presetSky(name)), name).toBe(false)
+    expect(suitsVolumetric(sanitizeSkyState(null))).toBe(true)
+  })
+})

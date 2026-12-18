@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
-import { sunAltitude } from '../lib/sun'
-import { DARK_BELOW, FIXED_ALTITUDE } from '../lib/sky'
-import { weatherOverride } from '../lib/weather'
+import { sunPosition } from '../lib/sky/sun'
+import { DARK_BELOW, FIXED_ALTITUDE } from '../lib/sky/palette'
+import { useSkyState } from '../hooks/useSkyState'
 
 const ThemeContext = createContext()
 
@@ -85,48 +85,6 @@ function useVisitorLocation() {
   return location
 }
 
-const CLEAR_WEATHER = weatherOverride('clear')
-const WEATHER_REFRESH_MS = 10 * 60000
-
-/**
- * Current weather where the visitor is. `?weather=rain` (or snow, fog,
- * storm, cloudy, drizzle, clear) in the address bar overrides it for testing.
- */
-function useWeather(location) {
-  const [override] = useState(() =>
-    typeof window === 'undefined' ? null : weatherOverride(new URLSearchParams(window.location.search).get('weather'))
-  )
-  const [weather, setWeather] = useState(override ?? CLEAR_WEATHER)
-
-  useEffect(() => {
-    if (override || location.approximate || typeof fetch !== 'function') return
-    let cancelled = false
-    const lat = location.lat.toFixed(1)
-    const lon = location.lon.toFixed(1)
-
-    const load = () =>
-      fetch(`/api/weather?lat=${lat}&lon=${lon}`)
-        .then((res) => (res.ok ? res.json() : null))
-        .then((w) => {
-          if (cancelled || !w || typeof w.cloud !== 'number') return
-          // An older cached answer may lack per-height cover: treat it as low.
-          setWeather({ low: w.cloud, mid: 0, high: 0, ...w })
-        })
-        .catch(() => {
-          // Keep whatever we had: the sky still works clear.
-        })
-
-    load()
-    const id = setInterval(load, WEATHER_REFRESH_MS)
-    return () => {
-      cancelled = true
-      clearInterval(id)
-    }
-  }, [override, location.approximate, location.lat, location.lon])
-
-  return weather
-}
-
 function useNow() {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -139,18 +97,16 @@ function useNow() {
 export function ThemeProvider({ children }) {
   const [mode, setModeState] = useState(readStoredMode)
   const location = useVisitorLocation()
-  const weather = useWeather(location)
+  const sky = useSkyState(location)
   const now = useNow()
 
   const time = now
-  const liveAltitude = useMemo(
-    () => sunAltitude(new Date(time), location.lat, location.lon),
-    [time, location.lat, location.lon]
-  )
+  const sun = useMemo(() => sunPosition(new Date(time), location.lat, location.lon), [time, location.lat, location.lon])
+  const liveAltitude = sun.altitude
 
   const altitude = mode === 'live' ? liveAltitude : FIXED_ALTITUDE[mode]
   // A storm darkens the sky enough to need light text, even at midday.
-  const liveDark = liveAltitude < DARK_BELOW || (weather.storm ?? 0) >= 0.5
+  const liveDark = liveAltitude < DARK_BELOW || sky.storm >= 0.5
   const theme = mode === 'live' ? (liveDark ? 'dark' : 'light') : mode
 
   useEffect(() => {
@@ -185,10 +141,12 @@ export function ThemeProvider({ children }) {
     mode,
     setMode,
     location,
-    weather,
+    sky,
     now,
     time,
     altitude,
+    // Where the sun really is, whatever the mode shows.
+    sun,
   }
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>

@@ -11,8 +11,11 @@ function daysSinceJ2000(date) {
   return date.getTime() / DAY_MS + 2440587.5 - 2451545.0
 }
 
-/** Sun altitude above the horizon in degrees (negative = below). */
-export function sunAltitude(date, lat, lon) {
+/**
+ * Where the sun is, in degrees: altitude above the horizon (negative =
+ * below) and azimuth clockwise from true north (90 = east, 270 = west).
+ */
+export function sunPosition(date, lat, lon) {
   const d = daysSinceJ2000(date)
   const g = (357.529 + 0.98560028 * d) * RAD
   const q = 280.459 + 0.98564736 * d
@@ -26,11 +29,22 @@ export function sunAltitude(date, lat, lon) {
   const hourAngle = (gmst * 15 + lon - ra) * RAD
   const phi = lat * RAD
 
-  return (
-    Math.asin(
-      Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(hourAngle)
-    ) * DEG
+  const altitude = Math.asin(
+    Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(hourAngle)
   )
+  // Measured from south, westward; shift to the usual from-north convention.
+  const fromSouth = Math.atan2(
+    Math.sin(hourAngle),
+    Math.cos(hourAngle) * Math.sin(phi) - Math.tan(dec) * Math.cos(phi)
+  )
+  const azimuth = (((fromSouth * DEG + 180) % 360) + 360) % 360
+
+  return { altitude: altitude * DEG, azimuth }
+}
+
+/** Sun altitude above the horizon in degrees (negative = below). */
+export function sunAltitude(date, lat, lon) {
+  return sunPosition(date, lat, lon).altitude
 }
 
 /**

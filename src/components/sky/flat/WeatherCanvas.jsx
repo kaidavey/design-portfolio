@@ -1,12 +1,12 @@
 import { useEffect, useRef } from 'react'
-import { VERTEX, FRAGMENT } from './weatherShader'
+import { VERTEX, FRAGMENT } from './weatherShader.js'
 
 const UNIFORMS = [
   'uRes', 'uTime', 'uLow', 'uMidC', 'uHigh', 'uRain', 'uSnow', 'uFog', 'uStorm', 'uFlash',
-  'uSunAlt', 'uLight', 'uWind', 'uTrail', 'uTrailAge', 'uTop', 'uMid', 'uBottom',
+  'uSunAlt', 'uLight', 'uSunset', 'uHorizon', 'uWarmth', 'uWind', 'uTrail', 'uTrailAge', 'uTop', 'uMid', 'uBottom',
 ]
 
-const LAYERS = ['low', 'mid', 'high', 'rain', 'snow', 'fog', 'storm']
+const LAYERS = ['low', 'mid', 'high', 'rain', 'snow', 'fog', 'storm', 'sunset', 'horizon', 'warmth']
 
 // Contrails: a plane crosses every minute or two in fair daylight. Its line
 // takes ~20 s to draw across, then spreads and fades over ~50 s.
@@ -59,7 +59,7 @@ function windVector(speed, fromDegrees) {
 }
 
 /**
- * The weather layer. `weather` comes from /api/weather; `skyRef` is kept
+ * The weather layer. `weather` is a SkyState flattened by toFlatWeather; `skyRef` is kept
  * current by the sky with its colours, so clouds take on the time of day.
  * Values ease toward each new reading instead of jumping.
  */
@@ -166,6 +166,9 @@ export default function WeatherCanvas({ weather, skyRef }) {
         gl.uniform1f(u.uFlash, flicker)
         gl.uniform1f(u.uSunAlt, sky.alt)
         gl.uniform1f(u.uLight, sky.light)
+        gl.uniform1f(u.uSunset, shown.sunset)
+        gl.uniform1f(u.uHorizon, shown.horizon)
+        gl.uniform1f(u.uWarmth, shown.warmth)
         gl.uniform4f(u.uTrail, trail?.x ?? 0, trail?.y ?? 0, trail?.angle ?? 0, trailHead)
         gl.uniform1f(u.uTrailAge, trailAge)
         gl.uniform2f(u.uWind, shown.wind[0], shown.wind[1])

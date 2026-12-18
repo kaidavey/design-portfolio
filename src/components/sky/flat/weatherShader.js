@@ -35,6 +35,9 @@ uniform float uStorm;
 uniform float uFlash;
 uniform float uSunAlt;   // degrees
 uniform float uLight;    // 0 night, 1 day
+uniform float uSunset;   // 0-1 sunset forecast score
+uniform float uHorizon;  // 0-1 how open the horizon toward the sun is
+uniform float uWarmth;   // 0-1 haze and dust reddening the light
 uniform vec2 uWind;      // drift direction * strength
 uniform vec4 uTrail;     // contrail: origin.xy, angle, how far it has flown
 uniform float uTrailAge; // 0 fresh, 1 gone
@@ -118,6 +121,13 @@ vec3 sunlight(float lift) {
   c = mix(vec3(1.0, 0.8, 0.52), c, smoothstep(8.0, 22.0, a));      // gold
   c = mix(vec3(1.0, 0.56, 0.24), c, smoothstep(1.0, 9.0, a));      // orange
   c = mix(vec3(0.95, 0.4, 0.45), c, smoothstep(-4.0, 1.5, a));     // pink
+  // Near sunset the light is only as good as the forecast: a blocked
+  // horizon shades it grey, haze and dust deepen it toward red.
+  float low = 1.0 - smoothstep(2.0, 14.0, a);
+  vec3 grey = vec3(dot(c, vec3(0.3, 0.5, 0.2)));
+  c = mix(c, mix(grey, c, 0.35 + 0.65 * uSunset), low);
+  c *= mix(1.0, 0.45 + 0.55 * uHorizon, low);
+  c = mix(c, c * vec3(1.05, 0.88, 0.72), low * uWarmth * 0.6);
   return c * smoothstep(-8.0, -2.5, a);
 }
 

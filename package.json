@@ -17,13 +17,18 @@
     "@sanity/client": "^7.23.0",
     "@sanity/image-url": "^2.1.1",
     "@tailwindcss/container-queries": "^0.1.1",
+    "@takram/three-atmosphere": "^0.19.1",
+    "@takram/three-clouds": "^0.7.6",
+    "@takram/three-geospatial": "^0.9.1",
     "@vercel/analytics": "^2.0.1",
     "@vercel/speed-insights": "^2.0.0",
     "hls.js": "^1.7.1",
     "motion": "^12.42.2",
+    "postprocessing": "^6.39.6",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
-    "react-router-dom": "^7.18.1"
+    "react-router-dom": "^7.18.1",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@babel/core": "^7.29.7",

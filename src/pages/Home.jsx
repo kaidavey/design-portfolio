@@ -12,8 +12,8 @@ import NowPlaying from '../components/NowPlaying'
 import CaseStudyCover from '../components/CaseStudyCover'
 import ProgressiveBlur from '../components/core/ProgressiveBlur'
 import { useTheme } from '../contexts/ThemeContext'
-import { skyPhaseName } from '../lib/sun'
-import { describeSky } from '../lib/weather'
+import { skyPhaseName } from '../lib/sky/sun'
+import { describeSky } from '../lib/sky/describe'
 
 const COVER_RADIUS = parseFloat(HOME_LAYOUT.cover.borderRadius)
 const COMPACT = CASE_STUDY_LAYOUT.compact
@@ -62,7 +62,7 @@ function measureCoverDestination({ slug, homeScroll }) {
 // Full-screen opening over the visitor's own sky: a short bio, and a cue to
 // scroll down to the work.
 function Hero() {
-  const { location, time, altitude, mode, weather } = useTheme()
+  const { location, time, altitude, mode, sky: skyState } = useTheme()
 
   const clock = new Date(time).toLocaleTimeString('en-US', {
     timeZone: location.timeZone,
@@ -70,7 +70,7 @@ function Hero() {
     minute: '2-digit',
   })
   const where = location.city ? ` in ${location.city}` : ''
-  const sky = describeSky(skyPhaseName(altitude), weather.condition)
+  const sky = describeSky(skyPhaseName(altitude), skyState.condition)
 
   return (
     <section className="hero">
