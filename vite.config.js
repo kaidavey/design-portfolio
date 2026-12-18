@@ -4,6 +4,22 @@ import babel from '@rolldown/plugin-babel'
 import tailwindcss from '@tailwindcss/vite'
 import { getNowPlaying } from './api/nowPlaying.js'
 
+// Local stand-in for Vercel's geolocation headers. Set DEV_GEO to
+// "lat,lon,City,Time/Zone" to try the sky somewhere else; unset, the site
+// falls back to its default location.
+function geoDevApi(env) {
+  return {
+    name: 'geo-dev-api',
+    configureServer(server) {
+      server.middlewares.use('/api/geo', (_req, res) => {
+        const [lat, lon, city, timeZone] = (env.DEV_GEO || '').split(',')
+        res.setHeader('Content-Type', 'application/json')
+        res.end(JSON.stringify(lat ? { lat, lon, city, timeZone } : { lat: null, lon: null }))
+      })
+    },
+  }
+}
+
 function spotifyDevApi(env) {
   return {
     name: 'spotify-dev-api',
@@ -34,6 +50,7 @@ export default defineConfig(({ mode }) => {
       tailwindcss(),
       babel({ presets: [reactCompilerPreset()] }),
       spotifyDevApi(env),
+      geoDevApi(env),
     ],
     test: {
       globals: true,

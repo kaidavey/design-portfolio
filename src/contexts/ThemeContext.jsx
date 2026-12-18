@@ -1,45 +1,149 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { sunAltitude } from '../lib/sun'
+import { DARK_BELOW, FIXED_ALTITUDE } from '../lib/sky'
 
 const ThemeContext = createContext()
 
-export function ThemeProvider({ children }) {
-  const [theme, setTheme] = useState(() => {
-    // Check localStorage first, then system preference
-    const stored = localStorage.getItem('theme')
-    if (stored) return stored
+const MODES = ['light', 'dark', 'live']
+const TICK_MS = 30000
 
-    // Check system preference
-    if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
-      return 'dark'
-    }
+// Where the sky is shown from when the visitor's location is unknown: UCLA.
+const FALLBACK_LOCATION = {
+  city: null,
+  lat: 34.0689,
+  lon: -118.4452,
+  timeZone: 'America/Los_Angeles',
+  approximate: true,
+}
 
-    return 'light'
-  })
+function deviceTimeZone() {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || FALLBACK_LOCATION.timeZone
+  } catch {
+    return FALLBACK_LOCATION.timeZone
+  }
+}
+
+function validTimeZone(tz) {
+  if (!tz) return false
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: tz })
+    return true
+  } catch {
+    return false
+  }
+}
+
+function readStoredMode() {
+  try {
+    const stored = localStorage.getItem('themeMode')
+    if (MODES.includes(stored)) return stored
+  } catch {
+    // Storage blocked: fall through to the default.
+  }
+  return 'live'
+}
+
+/** The visitor's approximate location, from Vercel's IP geolocation. */
+function useVisitorLocation() {
+  const [location, setLocation] = useState(() => ({
+    ...FALLBACK_LOCATION,
+    timeZone: deviceTimeZone(),
+  }))
 
   useEffect(() => {
-    // Update document attribute
-    document.documentElement.setAttribute('data-theme', theme)
+    if (typeof fetch !== 'function') return
+    let cancelled = false
 
-    // Persist to localStorage
-    localStorage.setItem('theme', theme)
+    fetch('/api/geo')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((geo) => {
+        if (cancelled || !geo) return
+        const lat = Number(geo.lat)
+        const lon = Number(geo.lon)
+        if (!Number.isFinite(lat) || !Number.isFinite(lon) || geo.lat === null) return
+        setLocation({
+          city: geo.city || null,
+          lat,
+          lon,
+          timeZone: validTimeZone(geo.timeZone) ? geo.timeZone : deviceTimeZone(),
+          approximate: false,
+        })
+      })
+      .catch(() => {
+        // No geolocation (local dev, blocked request): keep the fallback.
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  return location
+}
+
+function useNow() {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), TICK_MS)
+    return () => clearInterval(id)
+  }, [])
+  return now
+}
+
+export function ThemeProvider({ children }) {
+  const [mode, setModeState] = useState(readStoredMode)
+  const [previewTime, setPreviewTime] = useState(null)
+  const location = useVisitorLocation()
+  const now = useNow()
+
+  const time = previewTime ?? now
+  const liveAltitude = useMemo(
+    () => sunAltitude(new Date(time), location.lat, location.lon),
+    [time, location.lat, location.lon]
+  )
+
+  const altitude = mode === 'live' ? liveAltitude : FIXED_ALTITUDE[mode]
+  const theme = mode === 'live' ? (liveAltitude < DARK_BELOW ? 'dark' : 'light') : mode
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme)
   }, [theme])
 
-  const toggleTheme = () => {
-    setTheme(prev => prev === 'light' ? 'dark' : 'light')
-  }
+  const setMode = useCallback((next) => {
+    if (!MODES.includes(next)) return
+    setModeState(next)
+    if (next !== 'live') setPreviewTime(null)
+    try {
+      localStorage.setItem('themeMode', next)
+    } catch {
+      // Storage blocked: the choice lasts for this visit only.
+    }
+  }, [])
+
+  // Kept for older callers that only know about light and dark.
+  const setTheme = useCallback((next) => setMode(next), [setMode])
+  const toggleTheme = useCallback(
+    () => setMode(theme === 'dark' ? 'light' : 'dark'),
+    [setMode, theme]
+  )
 
   const value = {
     theme,
     setTheme,
     toggleTheme,
     isDark: theme === 'dark',
+    mode,
+    setMode,
+    location,
+    now,
+    time,
+    previewTime,
+    setPreviewTime,
+    altitude,
   }
 
-  return (
-    <ThemeContext.Provider value={value}>
-      {children}
-    </ThemeContext.Provider>
-  )
+  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>
 }
 
 export function useTheme() {

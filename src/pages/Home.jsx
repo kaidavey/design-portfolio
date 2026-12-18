@@ -11,6 +11,9 @@ import MorphOverlay from '../components/MorphOverlay'
 import NowPlaying from '../components/NowPlaying'
 import CaseStudyCover from '../components/CaseStudyCover'
 import ProgressiveBlur from '../components/core/ProgressiveBlur'
+import Celestial from '../components/sky/Celestial'
+import { useTheme } from '../contexts/ThemeContext'
+import { skyPhaseName } from '../lib/sun'
 
 const COVER_RADIUS = parseFloat(HOME_LAYOUT.cover.borderRadius)
 const COMPACT = CASE_STUDY_LAYOUT.compact
@@ -56,45 +59,43 @@ function measureCoverDestination({ slug, homeScroll }) {
   })
 }
 
-// Home header slot: Bio + Status
-function HomeHeader() {
-  // Get current time for Seattle timezone
-  const seattleTime = new Date().toLocaleTimeString('en-US', {
-    timeZone: 'America/Los_Angeles',
+// Full-screen opening: the sun or moon over the visitor's own sky, a short
+// bio, and a cue to scroll down to the work.
+function Hero() {
+  const { location, time, altitude, mode } = useTheme()
+
+  const clock = new Date(time).toLocaleTimeString('en-US', {
+    timeZone: location.timeZone,
     hour: 'numeric',
     minute: '2-digit',
-    hour12: true
   })
+  const where = location.city ? ` in ${location.city}` : ''
+  const phase = skyPhaseName(altitude)
 
   return (
-    <div className="flex items-center justify-between w-full">
-      {/* Left: Name and title */}
-      <div className="flex flex-col items-start gap-2.5">
-        <h1 className="tracking-[-0.02em] font-['DM_Sans',system-ui,sans-serif] font-medium [color:var(--color-text-secondary)] text-fluid-heading">
-          Kai Davey
-        </h1>
-        <p className="tracking-[-0.02em] font-['DM_Sans',system-ui,sans-serif] font-medium [color:var(--color-text-secondary)] text-fluid-subheading-alt">
-          Design Engineer & CS at UCLA
-        </p>
-      </div>
+    <section className="hero">
+      <Celestial />
 
-      {/* Right: Location and music status */}
-      <div className="flex flex-col items-end gap-2">
-        {/* Location status */}
-        <div className="flex items-center gap-1.5">
-          <svg className="w-[18px] h-[18px] [color:var(--color-text-muted)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
-            <circle cx="12" cy="12" r="10" />
-            <polyline points="12 6 12 12 16 14" />
-          </svg>
-          <span className="tracking-[-0.02em] font-['DM_Sans',system-ui,sans-serif] font-medium [color:var(--color-text-muted)] text-meta-value leading-[1.375rem]">
-            Seattle · {seattleTime}
+      <p className="hero__bio">
+        Kai Davey is a design engineer studying computer science at UCLA.{' '}
+        {mode === 'live' ? (
+          <span className="hero__accent">
+            It's {clock}{where}, {phase} where you are.
           </span>
-        </div>
+        ) : (
+          <span className="hero__accent">The sky here follows yours. Set it to Live in the corner.</span>
+        )}
+      </p>
 
-        {/* Music status */}
-        <NowPlaying track="Breathe" artist="Malcolm Todd" isPlaying />
-      </div>
-    </div>
+      <NowPlaying />
+
+      <a href="#work" className="hero__cue">
+        Work
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M6 9l6 6 6-6" />
+        </svg>
+      </a>
+    </section>
   )
 }
 
@@ -180,7 +181,7 @@ export default function Home() {
   })
 
   return (
-    <Shell header={<HomeHeader />} isHome={true}>
+    <Shell isHome={true} sky>
       {/* Progressive blur at top of page */}
       <div
         className="fixed pointer-events-none left-0 right-0"
@@ -192,12 +193,14 @@ export default function Home() {
         <ProgressiveBlur />
       </div>
 
+      <Hero />
+
       {loading ? (
         <div className="flex items-center justify-center py-24">
           <div className="text-lg text-gray-400">Hold tight...</div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 @md:grid-cols-2 gap-9 pt-[36px] pb-[128px]">
+        <div id="work" className="grid grid-cols-1 @md:grid-cols-2 gap-9 pt-[36px] pb-[128px] scroll-mt-[72px]">
           {caseStudies.map((caseStudy) => (
             <CaseStudyCard
               key={caseStudy._id}

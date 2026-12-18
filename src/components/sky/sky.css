@@ -1,0 +1,374 @@
+/* Live sky — background, sun/moon, and the Light/Dark/Live control */
+
+.shell--sky {
+  background-color: transparent;
+}
+
+.shell--sky .shell__container {
+  z-index: 1;
+}
+
+.sky {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  --sky-top: #5a82c4;
+  --sky-mid: #a9bad6;
+  --sky-bottom: #f4b17c;
+  --sky-glow: 0;
+  background: var(--sky-mid);
+}
+
+.sky__gradient {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    var(--sky-top) 0%,
+    var(--sky-mid) 58%,
+    var(--sky-bottom) 100%
+  );
+}
+
+.sky__stars {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* Slow, soft colour fields that keep the sky from ever sitting still. */
+.sky__drift {
+  position: absolute;
+  width: 70vmax;
+  height: 70vmax;
+  border-radius: 50%;
+  filter: blur(90px);
+  opacity: 0.35;
+  mix-blend-mode: soft-light;
+}
+
+.sky__drift--a {
+  left: -20vmax;
+  bottom: -35vmax;
+  background: var(--sky-bottom);
+  animation: sky-drift-a 48s ease-in-out infinite alternate;
+}
+
+.sky__drift--b {
+  right: -25vmax;
+  top: -30vmax;
+  background: var(--sky-mid);
+  animation: sky-drift-b 62s ease-in-out infinite alternate;
+}
+
+@keyframes sky-drift-a {
+  to { transform: translate(18vmax, -8vmax) scale(1.15); }
+}
+
+@keyframes sky-drift-b {
+  to { transform: translate(-14vmax, 10vmax) scale(0.9); }
+}
+
+/* Warm light pooled on the horizon around sunrise and sunset. */
+.sky__glow {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    120% 60% at 50% 105%,
+    rgb(255 170 110 / 0.55) 0%,
+    rgb(255 140 120 / 0.18) 45%,
+    transparent 75%
+  );
+  opacity: var(--sky-glow);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sky__drift { animation: none; }
+}
+
+/* ---------- Hero ---------- */
+
+.hero {
+  min-height: calc(100svh - clamp(50px, 6vw, 72px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(28px, 4vh, 44px);
+  text-align: center;
+  padding-bottom: 140px;
+  position: relative;
+}
+
+.hero__bio {
+  max-width: 30ch;
+  margin: 0;
+  font-family: 'DM Sans', system-ui, sans-serif;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  font-size: clamp(1.35rem, 1rem + 1vw, 1.875rem);
+  line-height: 1.4;
+  color: var(--color-text-primary);
+  text-wrap: balance;
+  transition: color 0.6s ease;
+}
+
+.hero__accent {
+  color: var(--color-text-muted);
+  transition: color 0.6s ease;
+}
+
+.hero__cue {
+  position: absolute;
+  bottom: clamp(96px, 12vh, 120px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  font-family: 'DM Sans', system-ui, sans-serif;
+  font-weight: 500;
+  font-size: 0.9375rem;
+  color: var(--color-text-muted);
+  text-decoration: none;
+  transition: color 0.3s ease;
+}
+
+.hero__cue:hover { color: var(--color-text-primary); }
+
+.hero__cue svg { animation: hero-bob 2.4s ease-in-out infinite; }
+
+@keyframes hero-bob {
+  50% { transform: translateY(4px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero__cue svg { animation: none; }
+}
+
+/* ---------- Sun & moon ---------- */
+
+.celestial {
+  position: relative;
+  width: clamp(96px, 12vw, 132px);
+  aspect-ratio: 1;
+  transition: transform 1.4s cubic-bezier(0.65, 0, 0.35, 1);
+}
+
+.celestial__sun,
+.celestial__moon-wrap {
+  position: absolute;
+  inset: 0;
+  transition: opacity 1.2s ease;
+}
+
+.celestial__sun {
+  --sun-warmth: 0;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 50% 50%,
+    #fffdf4 0%,
+    color-mix(in oklab, #fff3c4, #ffb070 calc(var(--sun-warmth) * 100%)) 55%,
+    color-mix(in oklab, #ffd98a, #ff8a5c calc(var(--sun-warmth) * 100%)) 100%
+  );
+  box-shadow:
+    0 0 40px 10px color-mix(in oklab, rgb(255 236 180 / 0.7), rgb(255 150 100 / 0.7) calc(var(--sun-warmth) * 100%)),
+    0 0 120px 40px color-mix(in oklab, rgb(255 236 180 / 0.35), rgb(255 140 110 / 0.35) calc(var(--sun-warmth) * 100%));
+  animation: sun-breathe 7s ease-in-out infinite;
+}
+
+@keyframes sun-breathe {
+  50% { transform: scale(1.035); }
+}
+
+.celestial__moon {
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 0 28px rgb(220 225 255 / 0.35));
+  overflow: visible;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .celestial__sun { animation: none; }
+}
+
+/* ---------- Frosted glass ---------- */
+
+.glass {
+  background: rgb(255 255 255 / 0.32);
+  border: 1px solid rgb(255 255 255 / 0.45);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.08), inset 0 1px 0 rgb(255 255 255 / 0.5);
+  backdrop-filter: blur(20px) saturate(1.4);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  color: var(--color-text-primary);
+  transition: background-color 0.6s ease, border-color 0.6s ease, color 0.6s ease;
+}
+
+[data-theme='dark'] .glass {
+  background: rgb(30 34 52 / 0.45);
+  border-color: rgb(255 255 255 / 0.1);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.3), inset 0 1px 0 rgb(255 255 255 / 0.08);
+}
+
+/* ---------- Light / Dark / Live control ---------- */
+
+.sky-control {
+  position: fixed;
+  right: clamp(16px, 2.5vw, 30px);
+  bottom: clamp(16px, 2.5vw, 30px);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  font-family: 'DM Sans', system-ui, sans-serif;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.sky-control__clock {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.sky-control__live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ff9a3c;
+  box-shadow: 0 0 0 0 rgb(255 154 60 / 0.6);
+  animation: live-pulse 2.4s ease-out infinite;
+}
+
+@keyframes live-pulse {
+  70% { box-shadow: 0 0 0 6px rgb(255 154 60 / 0); }
+  100% { box-shadow: 0 0 0 0 rgb(255 154 60 / 0); }
+}
+
+.sky-control__panel {
+  width: min(340px, calc(100vw - 32px));
+  padding: 14px 16px 12px;
+  border-radius: 26px;
+  transform-origin: bottom right;
+  animation: panel-in 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+
+@keyframes panel-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.96); }
+}
+
+.sky-control__modes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.sky-control__mode {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: 0.9375rem;
+  cursor: pointer;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.sky-control__mode:hover { color: var(--color-text-primary); }
+
+.sky-control__mode.is-active {
+  color: var(--color-text-primary);
+  background: rgb(255 255 255 / 0.4);
+}
+
+[data-theme='dark'] .sky-control__mode.is-active {
+  background: rgb(255 255 255 / 0.1);
+}
+
+.sky-control__curve svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  cursor: ew-resize;
+  touch-action: none;
+  outline: none;
+  border-radius: 12px;
+}
+
+.sky-control__curve svg:focus-visible {
+  box-shadow: 0 0 0 2px rgb(255 154 60 / 0.7);
+}
+
+.sky-control__horizon {
+  stroke: currentColor;
+  stroke-opacity: 0.3;
+  stroke-width: 1.5;
+  stroke-dasharray: 4 5;
+}
+
+.sky-control__path {
+  fill: none;
+  stroke: currentColor;
+  stroke-opacity: 0.75;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.sky-control__label {
+  fill: currentColor;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sky-control__sun {
+  fill: #ff9a3c;
+  filter: drop-shadow(0 0 6px rgb(255 154 60 / 0.8));
+}
+
+.sky-control__moon {
+  fill: #e8ebf7;
+  filter: drop-shadow(0 0 5px rgb(220 225 255 / 0.7));
+}
+
+.sky-control__meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 4px;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-muted);
+}
+
+.sky-control__now {
+  border: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgb(255 154 60 / 0.2);
+  color: var(--color-text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+/* On narrow screens the clock sits above the centred dock instead of beside it. */
+@media (max-width: 640px) {
+  .sky-control {
+    bottom: calc(clamp(16px, 2.5vw, 30px) + 84px);
+  }
+}
