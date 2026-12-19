@@ -63,6 +63,16 @@ just gets less specific (`build.js`).
   cover, seeded per location. Every texture is generated in the browser, so
   nothing is downloaded beyond the code chunk (~215 KB gzipped, loaded only when
   used).
+  - **Cover calibration**: the field's patterns don't cover exactly the share
+    they're asked for, so `calibratedCover` (in `layers.js`) inverts a measured
+    table: 40% cumulus paints 40% of the sky. If the field's GLSL changes,
+    re-measure with `node scripts/calibrate-weather-field.cjs` against a
+    running dev server (set `URL` if it isn't `http://localhost:5173`) and paste
+    the printed tables in.
+  - **Grade** (`grade.js`): auto-exposure by sun altitude, so dusk reads as
+    colour rather than mud. Near sunset, the forecast tunes it: a clear
+    horizon toward the sun adds saturation, and a blocked one greys and dims
+    the sky, as the 3D scene can't see cloud hundreds of kilometres away.
 - **Flat** (`flat/`): the CSS gradient plus the 2D WebGL weather shader. Used for
   rain, snow, storms and fog, on devices that can't run the volumetric sky, while
   it loads, and if it runs slowly (median frame over 55 ms). It also falls back
@@ -82,8 +92,11 @@ stands in for Vercel's geo headers, and `/api/sky` runs the real handler.
 
 ## Known limits and next steps
 
-- The volumetric renderer doesn't model a blocked horizon: the sunset score
-  shades the 2D sky only. Next step: scale sunlight on the clouds by it.
+- The volumetric sky models a blocked horizon only as a grade (dimmer,
+  greyer); sunlight still reaches the clouds. A fuller fix would shade the sun
+  itself by the cover toward it.
+- The 3D look has been checked under software rendering only; judge it on a
+  real GPU.
 - Rain, snow, lightning and fog are 2D only.
 - Cloud heights are above the ellipsoid, not the ground, so high-elevation
   places show clouds slightly low.

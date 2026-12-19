@@ -1,7 +1,8 @@
 import { HalfFloatType, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three'
-import { EffectComposer, EffectPass, RenderPass, ToneMappingEffect, ToneMappingMode } from 'postprocessing'
+import { EffectComposer, EffectPass, HueSaturationEffect, RenderPass, ToneMappingEffect, ToneMappingMode } from 'postprocessing'
 import { AerialPerspectiveEffect, PrecomputedTexturesGenerator } from '@takram/three-atmosphere'
 import { CloudLayer, CloudShape, CloudShapeDetail, CloudsEffect, Turbulence } from '@takram/three-clouds'
+import { exposureFor, saturationFor } from './grade.js'
 import { createNoiseVolume } from './noiseVolume.js'
 import { MIN_FILTER_WIDTH, streakDirection, toVolumetricLayers, windDrift } from './layers.js'
 import { directionAt, facingAzimuth, groundPosition, pitchFor, upAt } from './view.js'
@@ -15,7 +16,6 @@ export const QUALITY = {
 }
 
 const EYE_HEIGHT = 2
-const EXPOSURE = 10
 const ATMOSPHERE_TEXTURES = [
   'irradianceTexture',
   'scatteringTexture',
@@ -62,9 +62,8 @@ export class VolumetricEngine {
       renderer.dispose()
       throw new Error('Float render targets are required')
     }
-    // The atmosphere outputs physical radiance; this brings daylight into
-    // the display range before tone mapping.
-    renderer.toneMappingExposure = EXPOSURE
+    // The atmosphere outputs physical radiance; exposure (set per sun
+    // altitude in applyGrade) brings it into the display range.
     this.renderer = renderer
 
     this.camera = new PerspectiveCamera(60, 1, 10, 1e6)
@@ -97,7 +96,8 @@ export class VolumetricEngine {
     this.composer = new EffectComposer(renderer, { frameBufferType: HalfFloatType })
     this.composer.addPass(new RenderPass(this.scene, this.camera))
     this.composer.addPass(new EffectPass(this.camera, this.clouds, this.aerial))
-    this.composer.addPass(new EffectPass(this.camera, new ToneMappingEffect({ mode: ToneMappingMode.AGX })))
+    this.saturation = new HueSaturationEffect()
+    this.composer.addPass(new EffectPass(this.camera, new ToneMappingEffect({ mode: ToneMappingMode.AGX }), this.saturation))
 
     this.position = new Vector3()
     this.applyAtmosphereTextures()
@@ -143,6 +143,15 @@ export class VolumetricEngine {
     this.aerial.sunDirection.copy(sunDirection)
 
     if (this.seedFor !== `${lat.toFixed(1)},${lon.toFixed(1)}` && this.sky) this.setSky(this.sky)
+    this.applyGrade()
+  }
+
+  /** Exposure and saturation for the sun's height and the sunset forecast (grade.js). */
+  applyGrade() {
+    if (!this.view || !this.sky) return
+    const { altitude } = this.view.sun
+    this.renderer.toneMappingExposure = exposureFor(altitude, this.sky)
+    this.saturation.saturation = saturationFor(altitude, this.sky)
   }
 
   /** Lays out the cloud layers and weather field for a SkyState. */
@@ -165,6 +174,7 @@ export class VolumetricEngine {
     this.clouds.localWeatherVelocity.fromArray(windDrift(sky.wind.surface))
     // Haze thickens the air near the ground, and with it the sunset glow.
     this.clouds.clouds.hazeDensityScale = 1e-5 + sky.haze * 6e-5
+    this.applyGrade()
   }
 
   render(time) {

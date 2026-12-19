@@ -1,10 +1,11 @@
 import { presetSky, PRESET_NAMES } from '../lib/sky/presets'
 import { CLOUD_KINDS, sanitizeSkyState } from '../lib/sky/state'
 import { toFlatWeather } from '../components/sky/flat/toFlatWeather'
-import { CHANNELS, FIELD_STYLES, MIN_FILTER_WIDTH, hasLook, streakDirection, toVolumetricLayers, windDrift } from '../components/sky/volumetric/layers'
+import { CHANNELS, FIELD_STYLES, MIN_FILTER_WIDTH, calibratedCover, hasLook, streakDirection, toVolumetricLayers, windDrift } from '../components/sky/volumetric/layers'
 import { directionAt, groundPosition, pitchFor, upAt } from '../components/sky/volumetric/view'
 import { locationSeed } from '../components/sky/volumetric/VolumetricEngine'
 import { suitsVolumetric } from '../components/sky/capability'
+import { exposureFor, saturationFor, sunsetWeight } from '../components/sky/volumetric/grade'
 
 describe('2D renderer adapter', () => {
   test('flattens typed layers into per-band cover and what is falling', () => {
@@ -45,7 +46,7 @@ describe('volumetric layers', () => {
     sky.layers.forEach((layer, i) => {
       expect(layers[i].altitude).toBe(layer.base)
       expect(layers[i].height).toBe(layer.top - layer.base)
-      expect(layers[i].field.cover).toBe(layer.cover)
+      expect(layers[i].field.cover).toBeCloseTo(calibratedCover(layers[i].field.style, layer.cover))
     })
     expect(layers[3]).toMatchObject({ height: 0, field: { cover: 0 } })
   })
@@ -115,5 +116,51 @@ describe('choosing a renderer', () => {
     expect(suitsVolumetric(presetSky('fiery-sunset'))).toBe(true)
     for (const name of ['rain', 'snow', 'storm', 'fog', 'drizzle']) expect(suitsVolumetric(presetSky(name)), name).toBe(false)
     expect(suitsVolumetric(sanitizeSkyState(null))).toBe(true)
+  })
+})
+
+describe('weather-field calibration', () => {
+  it.each(Object.values(FIELD_STYLES))('style %i maps 0 to 0, 1 to 1, and rises monotonically', (style) => {
+    expect(calibratedCover(style, 0)).toBe(0)
+    expect(calibratedCover(style, 1)).toBe(1)
+    let last = -1
+    for (let t = 0; t <= 1.0001; t += 0.05) {
+      const c = calibratedCover(style, t)
+      expect(c).toBeGreaterThanOrEqual(last)
+      last = c
+    }
+  })
+
+  it('clamps out-of-range targets', () => {
+    expect(calibratedCover(FIELD_STYLES.cells, -1)).toBe(0)
+    expect(calibratedCover(FIELD_STYLES.cells, 2)).toBe(1)
+  })
+})
+
+describe('volumetric grade', () => {
+  const fiery = presetSky('fiery-sunset')
+  const dull = presetSky('dull-sunset')
+  const clear = presetSky('clear')
+
+  it('only weighs the sunset forecast with the sun low', () => {
+    expect(sunsetWeight(45)).toBe(0)
+    expect(sunsetWeight(-20)).toBe(0)
+    expect(sunsetWeight(1)).toBeGreaterThan(0.9)
+  })
+
+  it('brightens exposure as the sun sets', () => {
+    expect(exposureFor(0, clear)).toBeGreaterThan(exposureFor(30, clear))
+    expect(exposureFor(-8, clear)).toBeGreaterThan(exposureFor(0, clear))
+    expect(exposureFor(30, clear)).toBeCloseTo(10)
+  })
+
+  it('makes a forecast fiery sunset richer and brighter than a dull one', () => {
+    expect(saturationFor(1, fiery)).toBeGreaterThan(saturationFor(1, dull))
+    expect(exposureFor(1, fiery)).toBeGreaterThanOrEqual(exposureFor(1, dull))
+  })
+
+  it('leaves midday nearly neutral', () => {
+    expect(saturationFor(50, dull)).toBeCloseTo(0.05)
+    expect(saturationFor(50, fiery)).toBeCloseTo(0.05)
   })
 })
