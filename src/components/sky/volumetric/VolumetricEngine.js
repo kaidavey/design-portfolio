@@ -5,7 +5,8 @@ import { CloudLayer, CloudShape, CloudShapeDetail, CloudsEffect, Turbulence } fr
 import { exposureFor, saturationFor } from './grade.js'
 import { createNoiseVolume } from './noiseVolume.js'
 import { MIN_FILTER_WIDTH, streakDirection, toVolumetricLayers, windDrift } from './layers.js'
-import { directionAt, facingAzimuth, groundPosition, pitchFor, upAt } from './view.js'
+import { pitchFor, verticalFov } from '../../../lib/sky/framing.js'
+import { directionAt, groundPosition, upAt } from './view.js'
 import { WeatherField } from './weatherField.js'
 
 /** Quality tiers: cloud ray-march preset, internal resolution, and pixel-ratio cap. */
@@ -37,7 +38,7 @@ export function locationSeed(lat, lon) {
  *
  * Plain three.js with no React: VolumetricSky.jsx owns its lifetime.
  *   const engine = new VolumetricEngine(canvas, { quality: 'medium' })
- *   engine.setView({ lat, lon, sun: { altitude, azimuth } })
+ *   engine.setView({ lat, lon, facing, sun: { altitude, azimuth } })
  *   engine.setSky(skyState)
  *   await engine.ready; engine.render(time) each frame; engine.dispose()
  *
@@ -121,20 +122,22 @@ export class VolumetricEngine {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality.maxPixelRatio))
     this.composer.setSize(width, height, false)
     camera.aspect = width / height
-    // Wider on portrait screens, so a phone still sees a good piece of sky.
-    camera.fov = camera.aspect < 1 ? 70 : 55
+    camera.fov = verticalFov(camera.aspect)
     camera.updateProjectionMatrix()
     if (this.view) this.setView(this.view)
   }
 
-  /** Where the visitor is and where the sun is (altitude may be a fixed one in Light/Dark mode). */
-  setView({ lat, lon, sun }) {
-    this.view = { lat, lon, sun }
+  /**
+   * Where the visitor is, which way the hero faces (framing.viewAzimuth), and
+   * where the sun is (altitude may be a fixed one in Light/Dark mode).
+   */
+  setView({ lat, lon, facing, sun }) {
+    this.view = { lat, lon, facing, sun }
     const { camera, position } = this
     groundPosition(lat, lon, EYE_HEIGHT, position)
     camera.position.copy(position)
     camera.up.copy(upAt(position))
-    const look = directionAt(position, facingAzimuth(sun.azimuth), pitchFor(camera.fov))
+    const look = directionAt(position, facing, pitchFor(camera.fov))
     camera.lookAt(position.clone().add(look))
     camera.updateMatrixWorld()
 

@@ -8,3 +8,4 @@ export { CLEAR_SKY, CLOUD_KINDS, MAX_LAYERS, sanitizeSkyState, bandCover, totalC
 export { composeSky } from './compose.js'
 export { presetSky, PRESET_NAMES } from './presets.js'
 export { describeSky } from './describe.js'
+export { ginkgoSeason, dayOfYear } from './season.js'

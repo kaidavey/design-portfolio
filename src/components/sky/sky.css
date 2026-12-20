@@ -124,6 +124,8 @@
 
 .hero__cue {
   position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
   bottom: clamp(96px, 12vh, 120px);
   display: flex;
   flex-direction: column;
@@ -140,6 +142,15 @@
 .hero__cue:hover { color: var(--color-text-primary); }
 
 .hero__cue svg { animation: hero-bob 2.4s ease-in-out infinite; }
+
+/* Wide screens: the tree stands on the left, the words sit on the right. */
+@media (min-width: 900px) {
+  .hero {
+    align-items: flex-end;
+    text-align: left;
+    padding-right: clamp(24px, 6vw, 120px);
+  }
+}
 
 @keyframes hero-bob {
   50% { transform: translateY(4px); }
@@ -179,4 +190,13 @@
   .sky-layer {
     transition: none;
   }
+}
+
+/* The tree: a transparent canvas over the sky, under the page. */
+.tree__canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
 }

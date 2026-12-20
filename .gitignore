@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Blender build output (tools/ginkgo)
+tools/ginkgo/out
+__pycache__

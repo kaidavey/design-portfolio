@@ -2,7 +2,8 @@ import { presetSky, PRESET_NAMES } from '../lib/sky/presets'
 import { CLOUD_KINDS, sanitizeSkyState } from '../lib/sky/state'
 import { toFlatWeather } from '../components/sky/flat/toFlatWeather'
 import { CHANNELS, FIELD_STYLES, MIN_FILTER_WIDTH, calibratedCover, hasLook, streakDirection, toVolumetricLayers, windDrift } from '../components/sky/volumetric/layers'
-import { directionAt, groundPosition, pitchFor, upAt } from '../components/sky/volumetric/view'
+import { directionAt, groundPosition, upAt } from '../components/sky/volumetric/view'
+import { HORIZON_Y, pitchFor, sunsetAzimuth, viewAzimuth, viewDirection } from '../lib/sky/framing'
 import { locationSeed } from '../components/sky/volumetric/VolumetricEngine'
 import { suitsVolumetric } from '../components/sky/capability'
 import { exposureFor, saturationFor, sunsetWeight } from '../components/sky/volumetric/grade'
@@ -105,8 +106,10 @@ describe('volumetric view', () => {
 
   test('tilts up so the horizon sits near the bottom of the frame', () => {
     expect(pitchFor(60, 0.5)).toBeCloseTo(0, 6)
-    expect(pitchFor(60)).toBeGreaterThan(20)
-    expect(pitchFor(60)).toBeLessThan(30)
+    // The horizon, `pitch` below the view's centre, lands HORIZON_Y down the frame.
+    const pitch = (pitchFor(60) * Math.PI) / 180
+    const y = 0.5 + Math.tan(pitch) / (2 * Math.tan(Math.PI / 6))
+    expect(y).toBeCloseTo(HORIZON_Y, 6)
   })
 })
 
@@ -162,5 +165,31 @@ describe('volumetric grade', () => {
   it('leaves midday nearly neutral', () => {
     expect(saturationFor(50, dull)).toBeCloseTo(0.05)
     expect(saturationFor(50, fiery)).toBeCloseTo(0.05)
+  })
+})
+
+describe('hero framing', () => {
+  it('finds the sunset in the west, further north in northern summer', () => {
+    expect(sunsetAzimuth(new Date('2026-03-20T12:00:00Z'), 40)).toBeCloseTo(270, -1)
+    expect(sunsetAzimuth(new Date('2026-06-21T12:00:00Z'), 40)).toBeGreaterThan(295)
+    expect(sunsetAzimuth(new Date('2026-12-21T12:00:00Z'), 40)).toBeLessThan(245)
+    // Southern summer: the sun sets toward the pole, in the south-west.
+    expect(sunsetAzimuth(new Date('2026-12-21T12:00:00Z'), -40)).toBeLessThan(245)
+  })
+
+  it('faces a little right of the sunset, so it sets left of centre', () => {
+    const date = new Date('2026-09-01T12:00:00Z')
+    const facing = viewAzimuth(date, 34)
+    const [x, , z] = viewDirection(sunsetAzimuth(date, 34), 0, facing)
+    expect(x).toBeLessThan(0)
+    expect(z).toBeLessThan(0)
+  })
+
+  it('maps the facing direction straight ahead and up to +y', () => {
+    const [x, y, z] = viewDirection(123, 0, 123)
+    expect(x).toBeCloseTo(0)
+    expect(y).toBeCloseTo(0)
+    expect(z).toBeCloseTo(-1)
+    expect(viewDirection(0, 90, 0)[1]).toBeCloseTo(1)
   })
 })

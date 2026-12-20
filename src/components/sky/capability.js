@@ -77,3 +77,20 @@ export function rememberFallback() {
 export function suitsVolumetric(sky) {
   return sky.precipitation.type === 'none' && sky.storm < 0.5 && sky.fog < 0.5
 }
+
+/**
+ * Quality tier for the tree, or null to leave it out. It needs WebGL 2 but
+ * no float targets, so it also runs over the 2D sky; it is left out to save
+ * data, and on low-memory devices it draws half its leaves. `?tree=off`
+ * hides it and `?tree=low|medium|high` forces a tier.
+ */
+export function treeQuality(skyQuality = 'medium') {
+  if (typeof window === 'undefined') return null
+  const asked = new URLSearchParams(window.location.search).get('tree')
+  if (asked === 'off') return null
+  if (['low', 'medium', 'high'].includes(asked)) return asked
+  if (navigator.connection?.saveData === true) return null
+  if (!gpuInfo()) return null
+  const lowMemory = Number.isFinite(navigator.deviceMemory) && navigator.deviceMemory < 4
+  return lowMemory ? 'low' : skyQuality
+}

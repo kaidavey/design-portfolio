@@ -22,7 +22,7 @@ const FRAME_INTERVAL_MS = 1000 / 30
  * check (for a renderer forced from the address bar); `still` renders
  * until the clouds settle and then stops (for reduced motion).
  */
-export default function VolumetricSky({ sky, sun, location, quality, watchdog = true, still = false, onReady, onFail }) {
+export default function VolumetricSky({ sky, sun, facing, location, quality, watchdog = true, still = false, onReady, onFail }) {
   const canvasRef = useRef(null)
   const engineRef = useRef(null)
   const callbacks = useRef({ onReady, onFail })
@@ -111,8 +111,8 @@ export default function VolumetricSky({ sky, sun, location, quality, watchdog = 
   }, [quality, watchdog, still])
 
   useEffect(() => {
-    engineRef.current?.setView({ lat: location.lat, lon: location.lon, sun })
-  }, [location.lat, location.lon, sun, quality])
+    engineRef.current?.setView({ lat: location.lat, lon: location.lon, facing, sun })
+  }, [location.lat, location.lon, facing, sun, quality])
 
   useEffect(() => {
     engineRef.current?.setSky(sky)

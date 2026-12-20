@@ -78,6 +78,11 @@ just gets less specific (`build.js`).
   it loads, and if it runs slowly (median frame over 55 ms). It also falls back
   on a lost GPU context or a failed chunk load.
 
+### The tree
+
+A ginkgo stands over the sky on the left, lit by the same sun and weather.
+See TREE.md.
+
 ## Trying it
 
 | Address bar | Effect |

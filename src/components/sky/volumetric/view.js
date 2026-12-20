@@ -32,19 +32,3 @@ export function directionAt(position, azimuth, elevation, target = new Vector3()
 export function upAt(position, target = new Vector3()) {
   return ellipsoid.getSurfaceNormal(position, target)
 }
-
-/**
- * How far to tilt the camera up so the horizon sits `horizonY` of the way
- * down the screen (0 top, 1 bottom): the sky fills the frame, with just a
- * sliver of ground for scale.
- */
-export function pitchFor(verticalFovDeg, horizonY = 0.96) {
-  const halfTan = Math.tan(radians(verticalFovDeg / 2))
-  return (Math.atan((horizonY - 0.5) * 2 * halfTan) * 180) / Math.PI
-}
-
-/**
- * Which way to face: toward the sun, turned aside so its disc and glare sit
- * off the edge of a narrow (phone) frame. Sunsets and sunrises happen there.
- */
-export const facingAzimuth = (sunAzimuth) => (sunAzimuth + 32) % 360
