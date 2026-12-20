@@ -64,6 +64,30 @@ class Shape:
 
 
 @dataclass
+class ToyShape(Shape):
+    """
+    The hero's style: a short, chunky trunk forking into three stems that
+    spread evenly, leaves gathered in airy rosettes with sky between them,
+    each leaf oversized so its fan shape reads at a glance. Simplified, but
+    still unmistakably a ginkgo.
+    """
+
+    trunk_height: float = 2.6
+    trunk_radius: float = 0.27
+    stems: int = 3
+    stem_length: tuple = (5.0, 6.0)
+    stem_tilt: tuple = (30.0, 42.0)  # from vertical
+    secondaries_per_stem: tuple = (6, 8)
+    secondary_length: tuple = (1.8, 3.2)
+    tertiaries: tuple = (3, 5)
+    spur_spacing: tuple = (0.19, 0.27)
+    leaves_per_spur: tuple = (5, 7)
+    leaf_size: tuple = (0.3, 0.38)
+    step: float = 0.15
+    upturn: float = 0.05
+
+
+@dataclass
 class Branch:
     points: list  # Vector
     radii: list
@@ -152,6 +176,94 @@ class Grower:
             trunk.children.append(primary)
             self.grow_secondaries(primary)
         return trunk
+
+    def grow_toy(self):
+        """Trunk, a three-way fork, and evenly spread limbs (ToyShape)."""
+        s, rng = self.shape, self.rng
+        trunk = self.walk(Vector((0, 0, 0)), UP, s.trunk_height, s.trunk_radius, s.trunk_radius * 0.8, 0, 0.0, 0.0, 0.0)
+        for i, p in enumerate(trunk.points):
+            p.x *= 0.15
+            p.y *= 0.15
+            trunk.sway[i] = 0.0
+            trunk.radii[i] = s.trunk_radius * (1 + 0.45 * math.exp(-p.z / 0.25))
+        top = trunk.points[-1]
+        start = rng.uniform(0, 360)
+        for k in range(s.stems):
+            azimuth = start + k * 360 / s.stems + rng.uniform(-18, 18)
+            tilt = self.uniform(s.stem_tilt)
+            direction = rotate(UP, rotate(Vector((1, 0, 0)), UP, azimuth), tilt)
+            length = self.uniform(s.stem_length)
+            stem = self.walk(top - UP * 0.15, direction, length, s.trunk_radius * 0.62, 0.035, 1, s.upturn * 0.4, 0.05, rng.random())
+            trunk.children.append(stem)
+            # Limbs alternate up the stem, leaning out and up, shorter toward the tip.
+            count = rng.randint(*s.secondaries_per_stem)
+            for j in range(count):
+                t = 0.28 + 0.62 * (j + rng.uniform(-0.2, 0.2)) / max(1, count - 1)
+                i, _ = self.at_distance(stem, stem.length * t)
+                pd = (stem.points[min(i + 1, len(stem.points) - 1)] - stem.points[max(i - 1, 0)]).normalized()
+                roll = azimuth + (90 if j % 2 else -90) + rng.uniform(-35, 35)
+                side = rotate(Vector((1, 0, 0)), UP, roll)
+                direction = (pd * 0.35 + side * 0.9 + UP * rng.uniform(0.0, 0.3)).normalized()
+                limb_len = lerp(s.secondary_length[1], s.secondary_length[0], t) * rng.uniform(0.85, 1.1)
+                limb = self.walk(stem.points[i], direction, limb_len, min(stem.radii[i] * 0.55, 0.07), 0.018, 2,
+                                 s.upturn, stem.sway[i], stem.phase + rng.uniform(-0.1, 0.1))
+                stem.children.append(limb)
+                for q in range(rng.randint(*s.tertiaries)):
+                    tt = 0.35 + 0.5 * (q + rng.random() * 0.5) / max(1, s.tertiaries[1])
+                    ii, _ = self.at_distance(limb, limb.length * tt)
+                    ld = (limb.points[min(ii + 1, len(limb.points) - 1)] - limb.points[max(ii - 1, 0)]).normalized()
+                    lat = ld.cross(UP)
+                    lat = perpendicular(ld) if lat.length < 1e-3 else lat.normalized()
+                    twig_dir = (ld + lat * (1 if q % 2 else -1) * rng.uniform(0.6, 1.0) + UP * rng.uniform(0.2, 0.5)).normalized()
+                    limb.children.append(self.walk(limb.points[ii], twig_dir, rng.uniform(0.5, 1.0),
+                                                   min(limb.radii[ii] * 0.6, 0.03), 0.012, 3, s.upturn,
+                                                   limb.sway[ii], limb.phase + rng.uniform(-0.05, 0.05)))
+        return trunk
+
+    def rosettes(self, root):
+        """Leaf rosettes on spurs along the outer wood, and at every tip (ToyShape)."""
+        s, rng = self.shape, self.rng
+        spurs, leaves = [], []
+        for branch in iterate(root):
+            if branch.order == 0:
+                continue
+            total = branch.length
+            along = total * (0.6 if branch.order == 1 else 0.3)
+            while along < total * 0.97:
+                i, _ = self.at_distance(branch, along)
+                pd = (branch.points[min(i + 1, len(branch.points) - 1)] - branch.points[max(i - 1, 0)]).normalized()
+                out = (rotate(perpendicular(pd), pd, rng.uniform(0, 360)) + UP * 1.2).normalized()
+                tip = branch.points[i] + out * 0.04
+                spurs.append((branch.points[i], tip, branch.sway[i], branch.phase))
+                leaves += self.rosette(tip, out, rng.randint(*s.leaves_per_spur), branch.sway[i], branch.phase)
+                along += self.uniform(s.spur_spacing)
+            end = branch.points[-1]
+            leaves += self.rosette(end, (end - branch.points[-2]).normalized(), rng.randint(4, 6), branch.sway[-1], branch.phase)
+        return spurs, leaves
+
+    def rosette(self, base, axis, count, sway, phase):
+        """Leaves fanned evenly around the spur, tilted out, blades facing up."""
+        rng = self.rng
+        radial0 = perpendicular(axis)
+        start = rng.uniform(0, 360)
+        out = []
+        for k in range(count):
+            radial = rotate(radial0, axis, start + k * 360 / count + rng.uniform(-14, 14))
+            tilt = math.radians(rng.uniform(55, 80))
+            along = (axis * math.cos(tilt) + radial * math.sin(tilt) - UP * rng.uniform(0.05, 0.25)).normalized()
+            facing = (axis * 0.6 + UP * 0.8 - along * 0.3 + self.jitter(0.12)).normalized()
+            right = along.cross(facing)
+            right = perpendicular(along) if right.length < 1e-3 else right.normalized()
+            out.append({
+                "base": base,
+                "along": along,
+                "right": right,
+                "size": self.uniform(self.shape.leaf_size),
+                "sway": min(1.0, sway + 0.1),
+                "phase": phase,
+                "rand": rng.random(),
+            })
+        return out
 
     def index_at_height(self, branch, z):
         return min(range(len(branch.points)), key=lambda i: abs(branch.points[i].z - z))
@@ -274,11 +386,13 @@ def iterate(branch):
 # --- Meshes ---------------------------------------------------------------
 
 SIDES = {0: 16, 1: 8, 2: 6, 3: 4}
+# The toy style is seen up close and has few limbs: rounder tubes.
+SMOOTH_SIDES = {0: 24, 1: 16, 2: 10, 3: 8}
 
 
-def tube(branch, verts, faces, uvs, attrs):
+def tube(branch, verts, faces, uvs, attrs, sides_by_order=SIDES):
     """Sweeps a ring along the branch with parallel-transported frames."""
-    sides = SIDES[branch.order]
+    sides = sides_by_order[branch.order]
     pts = branch.points
     # Start slightly inside the parent so joints don't show a gap.
     first = pts[0] - (pts[1] - pts[0]).normalized() * branch.radii[0] * 0.8
@@ -378,19 +492,20 @@ def visibility(tree, origin, around, dirs, skip=0.03):
 def main(argv):
     parser = argparse.ArgumentParser()
     parser.add_argument("--seed", type=int, default=3)
+    parser.add_argument("--style", choices=["toy", "natural"], default="toy")
     parser.add_argument("--rays", type=int, default=40)
     parser.add_argument("--out", default=str(ROOT / "tools/ginkgo/out/ginkgo.glb"))
     args = parser.parse_args(argv)
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    shape = Shape()
-    grower = Grower(args.seed, shape)
-    trunk = grower.grow()
-    spurs, leaves = grower.spurs_and_leaves(trunk)
+    toy = args.style == "toy"
+    grower = Grower(args.seed, ToyShape() if toy else Shape())
+    trunk = grower.grow_toy() if toy else grower.grow()
+    spurs, leaves = grower.rosettes(trunk) if toy else grower.spurs_and_leaves(trunk)
 
     verts, faces, uvs, attrs = [], [], [], []
     for branch in iterate(trunk):
-        tube(branch, verts, faces, uvs, attrs)
+        tube(branch, verts, faces, uvs, attrs, SMOOTH_SIDES if toy else SIDES)
     # Spurs (1-4 cm) are hidden by their leaves at this scale; they only
     # place the leaf clusters, so they get no geometry.
     bark = make_mesh("Bark", verts, faces, uvs)

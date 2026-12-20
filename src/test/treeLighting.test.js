@@ -26,7 +26,7 @@ describe('tree lighting', () => {
     const clear = treeLighting({ sun: { altitude: 40, azimuth: 200 }, facing, sky: presetSky('clear') })
     const cloudy = treeLighting({ sun: { altitude: 40, azimuth: 200 }, facing, sky: presetSky('cloudy') })
     expect(cloudy.shadowIntensity).toBeLessThan(clear.shadowIntensity)
-    expect(cloudy.shadowRadius).toBeGreaterThan(clear.shadowRadius)
+    expect(cloudy.sunSize).toBeGreaterThan(clear.sunSize)
   })
 
   it('opens up the exposure as the light fades', () => {

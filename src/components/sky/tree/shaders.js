@@ -25,7 +25,64 @@ export function createUniforms() {
     uHazeDistance: { value: 400 },
     uTreelineColor: { value: [0.03, 0.04, 0.02] },
     uTreelineHaze: { value: 0.6 },
+    // Soft shadows (PCSS): the shadow camera's depth range and texel size in
+    // metres, and the light's apparent size (tan of its radius).
+    uShadowDepthRange: { value: 800 },
+    uShadowTexelWorld: { value: 0.01 },
+    uSunSize: { value: 0.06 },
   }
+}
+
+/**
+ * Contact-hardening soft shadows (PCSS) for the sun, in place of three's
+ * basic shadow lookup: find how far above the receiver the blockers are,
+ * then blur by that distance times the light's size. So the trunk's shadow
+ * is sharp where it meets the ground and the crown's blurs out, as under a
+ * real sun or a soft studio light. Needs renderer.shadowMap.type = BasicShadowMap.
+ */
+const SOFT_SHADOWS = /* glsl */ `
+#if defined( USE_SHADOWMAP ) && !defined( SHADOWMAP_TYPE_PCF ) && !defined( SHADOWMAP_TYPE_VSM )
+uniform float uShadowDepthRange;
+uniform float uShadowTexelWorld;
+uniform float uSunSize;
+float pcssNoise( vec2 p ) { return fract( 52.9829189 * fract( dot( p, vec2( 0.06711056, 0.00583715 ) ) ) ); }
+vec2 pcssDisk( int i, int n, float phi ) {
+  float r = sqrt( ( float( i ) + 0.5 ) / float( n ) );
+  float t = float( i ) * 2.39996323 + phi;
+  return vec2( cos( t ), sin( t ) ) * r;
+}
+float getShadow( sampler2D shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 shadowCoord ) {
+  shadowCoord.xyz /= shadowCoord.w;
+  shadowCoord.z += shadowBias;
+  if ( shadowCoord.x < 0.0 || shadowCoord.x > 1.0 || shadowCoord.y < 0.0 || shadowCoord.y > 1.0 || shadowCoord.z > 1.0 ) return 1.0;
+  vec2 texel = 1.0 / shadowMapSize;
+  float phi = pcssNoise( gl_FragCoord.xy ) * 6.2831853;
+  // Blockers up to ~12 m above can blur this far.
+  float search = clamp( 12.0 * uSunSize / uShadowTexelWorld, 2.0, 48.0 );
+  float blockers = 0.0;
+  float found = 0.0;
+  for ( int i = 0; i < 12; i++ ) {
+    float d = texture2D( shadowMap, shadowCoord.xy + pcssDisk( i, 12, phi ) * search * texel ).r;
+    if ( d < shadowCoord.z ) { blockers += d; found += 1.0; }
+  }
+  if ( found == 0.0 ) return 1.0;
+  float gap = ( shadowCoord.z - blockers / found ) * uShadowDepthRange;
+  float penumbra = clamp( gap * uSunSize / uShadowTexelWorld, 1.0, 48.0 );
+  float lit = 0.0;
+  for ( int i = 0; i < 20; i++ ) {
+    lit += step( shadowCoord.z, texture2D( shadowMap, shadowCoord.xy + pcssDisk( i, 20, phi + 1.7 ) * penumbra * texel ).r );
+  }
+  return mix( 1.0, lit / 20.0, shadowIntensity );
+}
+#endif
+`
+
+const HARD_SIGNATURE = 'float getShadow( sampler2D shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 shadowCoord ) {'
+
+/** Swaps three's basic shadow lookup for the soft one above. */
+function softShadows(fragmentShader) {
+  const chunk = ShaderChunk.shadowmap_pars_fragment.replaceAll(HARD_SIGNATURE, HARD_SIGNATURE.replace('getShadow', 'getShadowHard'))
+  return fragmentShader.replace('#include <shadowmap_pars_fragment>', `${chunk}\n${SOFT_SHADOWS}`)
 }
 
 const WIND = /* glsl */ `
@@ -72,8 +129,10 @@ function windTransform(weight, phase, flutter = '0.0') {
 
 const LEAF_VERTEX_HEAD = /* glsl */ `
 attribute vec4 aLeaf;
+attribute vec3 aClump;
 uniform float uFoliage;
 varying vec4 vLeaf;
+varying float vRim;
 ${WIND}
 `
 
@@ -81,6 +140,7 @@ ${WIND}
 // so they drop one by one rather than fading.
 const LEAF_BEGIN = /* glsl */ `
   vLeaf = aLeaf;
+  vRim = uv.y;
   vec3 transformed = aLeaf.w > uFoliage ? vec3( 0.0 ) : vec3( position );
 `
 
@@ -90,13 +150,16 @@ const LEAF_COLOR = /* glsl */ `
 uniform float uFresh;
 uniform float uGold;
 varying vec4 vLeaf;
+varying float vRim;
 
 vec3 leafColor( vec4 leaf ) {
   float r = fract( leaf.w * 7.31 );
   float r2 = fract( leaf.w * 13.7 );
-  vec3 summer = mix( vec3( 0.13, 0.27, 0.04 ), vec3( 0.19, 0.34, 0.05 ), r2 );
-  vec3 fresh = vec3( 0.32, 0.52, 0.08 );
-  vec3 gold = mix( vec3( 0.92, 0.6, 0.02 ), vec3( 1.0, 0.76, 0.08 ), r2 );
+  // Friendly, true colours: a fresh mid green, a soft spring lime and a
+  // buttery gold, each varying only a little from leaf to leaf.
+  vec3 summer = mix( vec3( 0.1, 0.24, 0.06 ), vec3( 0.14, 0.29, 0.07 ), r2 );
+  vec3 fresh = vec3( 0.26, 0.45, 0.1 );
+  vec3 gold = mix( vec3( 0.9, 0.56, 0.06 ), vec3( 0.98, 0.7, 0.12 ), r2 );
   // Sunlit outer leaves turn first.
   float turn = smoothstep( r * 0.55 + 0.25 * ( 1.0 - leaf.x ), r * 0.55 + 0.25 * ( 1.0 - leaf.x ) + 0.35, uGold );
   vec3 c = mix( summer, fresh, uFresh );
@@ -104,16 +167,33 @@ vec3 leafColor( vec4 leaf ) {
 }
 `
 
-// Light through the leaf: sunlight striking its far side shows through,
+// Light through the leaves: sunlight striking a cluster's far side shows through,
 // warmed by the blade. Uses the shadowed light, so inner leaves stay dark.
 const TRANSLUCENCY = /* glsl */ `
   reflectedLight.directDiffuse += diffuseColor.rgb * vec3( 1.1, 1.0, 0.65 ) * directLight.color
-    * 1.4 * pow( max( 0.0, -dot( geometryNormal, directLight.direction ) ), 0.7 );
+    * 0.55 * pow( max( 0.0, -dot( geometryNormal, directLight.direction ) ), 0.7 );
 `
 
-function bakedOcclusion(source) {
+// Clump shading, the stylized-foliage trick: each leaf is lit mostly as part
+// of its cluster (a normal pointing out from the cluster's centre) and only
+// a little as itself. Clusters then read as soft, rounded masses with one
+// clean light-to-shadow turn, instead of thousands of flickering facets.
+const CLUMP_NORMAL = /* glsl */ `
+  vec3 clumpNormal = normalize( normalMatrix * aClump );
+  transformedNormal *= sign( dot( transformedNormal, clumpNormal ) + 1e-4 );
+  transformedNormal = normalize( mix( transformedNormal, clumpNormal, 0.78 ) );
+`
+
+// The clump normal already faces outward: don't flip it for back faces.
+const ONE_SIDED_NORMAL = ShaderChunk.normal_fragment_begin.replace(
+  /#ifdef DOUBLE_SIDED\s*normal \*= faceDirection;\s*#endif/,
+  '',
+)
+if (ONE_SIDED_NORMAL === ShaderChunk.normal_fragment_begin) throw new Error('three changed normal_fragment_begin')
+
+function bakedOcclusion(source, floor = 0.4) {
   return /* glsl */ `
-    float ambientOcclusion = mix( 0.4, 1.0, ${source} );
+    float ambientOcclusion = mix( ${floor.toFixed(2)}, 1.0, ${source} );
     reflectedLight.indirectDiffuse *= ambientOcclusion;
     reflectedLight.indirectSpecular *= ambientOcclusion;
   `
@@ -128,9 +208,12 @@ export function patchLeaf(material, uniforms) {
       .replace('#include <begin_vertex>', LEAF_BEGIN)
       .replace('#include <project_vertex>', wind.project)
       .replace('#include <worldpos_vertex>', wind.worldpos)
-    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <defaultnormal_vertex>', `#include <defaultnormal_vertex>\n${CLUMP_NORMAL}`)
+    shader.fragmentShader = softShadows(shader.fragmentShader)
       .replace('#include <common>', `#include <common>\n${LEAF_COLOR}`)
-      .replace('#include <map_fragment>', '#include <map_fragment>\n  diffuseColor.rgb *= leafColor( vLeaf );')
+      .replace('#include <normal_fragment_begin>', ONE_SIDED_NORMAL)
+      // A soft gradient, deeper at the stalk and brighter at the rim.
+      .replace('#include <map_fragment>', '#include <map_fragment>\n  diffuseColor.rgb *= leafColor( vLeaf ) * mix( 0.7, 1.06, vRim );')
       .replace('#include <aomap_fragment>', bakedOcclusion('vLeaf.x'))
       .replace(
         '#include <lights_fragment_begin>',
@@ -140,7 +223,7 @@ export function patchLeaf(material, uniforms) {
   material.customProgramCacheKey = () => 'ginkgo-leaf'
 }
 
-/** The leaves' shadow caster: same sway and drop, cut out by the leaf's alpha. */
+/** The leaves' shadow caster: same sway and drop. */
 export function patchLeafDepth(material, uniforms) {
   const wind = windTransform('aLeaf.y', 'aLeaf.z', LEAF_FLUTTER)
   material.onBeforeCompile = (shader) => {
@@ -158,17 +241,18 @@ export function patchFallen(material, uniforms) {
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms)
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 aLeaf;\nuniform float uFallen;\nvarying vec4 vLeaf;')
+      .replace('#include <common>', '#include <common>\nattribute vec4 aLeaf;\nuniform float uFallen;\nvarying vec4 vLeaf;\nvarying float vRim;')
       .replace(
         '#include <begin_vertex>',
-        'vLeaf = aLeaf;\n  vec3 transformed = aLeaf.w > uFallen ? vec3( 0.0 ) : vec3( position );',
+        'vLeaf = aLeaf;\n  vRim = uv.y;\n  vec3 transformed = aLeaf.w > uFallen ? vec3( 0.0 ) : vec3( position );',
       )
-    shader.fragmentShader = shader.fragmentShader
+    shader.fragmentShader = softShadows(shader.fragmentShader)
       .replace(
         '#include <common>',
         `#include <common>
 uniform float uWet;
 varying vec4 vLeaf;
+varying float vRim;
 vec3 fallenColor( vec4 leaf ) {
   float r = fract( leaf.w * 13.7 );
   vec3 gold = mix( vec3( 0.78, 0.48, 0.015 ), vec3( 0.95, 0.66, 0.05 ), r );
@@ -178,7 +262,7 @@ vec3 fallenColor( vec4 leaf ) {
       )
       .replace(
         '#include <map_fragment>',
-        '#include <map_fragment>\n  diffuseColor.rgb *= fallenColor( vLeaf ) * ( 1.0 - 0.45 * uWet );',
+        '#include <map_fragment>\n  diffuseColor.rgb *= fallenColor( vLeaf ) * mix( 0.75, 1.05, vRim ) * ( 1.0 - 0.45 * uWet );',
       )
       .replace('#include <aomap_fragment>', bakedOcclusion('vLeaf.x'))
   }
@@ -210,14 +294,15 @@ export function patchBark(material, uniforms) {
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vBark = color;\n  vBarkUv = uv;\n  vBarkNormal = normalize( transpose( inverse( mat3( modelMatrix ) ) ) * normal );')
       .replace('#include <project_vertex>', wind.project)
       .replace('#include <worldpos_vertex>', wind.worldpos)
-    shader.fragmentShader = shader.fragmentShader
+    shader.fragmentShader = softShadows(shader.fragmentShader)
       .replace('#include <common>', `#include <common>\n${BARK}\nvarying vec2 vBarkUv;`)
       .replace(
         '#include <map_fragment>',
         /* glsl */ `
-  // Ginkgo bark: grey-brown, in long, shallow, corky furrows.
-  float furrow = barkNoise( vec2( vBarkUv.x * 7.0, vBarkUv.y * 1.2 ) ) * 0.65 + barkNoise( vBarkUv * vec2( 19.0, 5.0 ) ) * 0.35;
-  diffuseColor.rgb = mix( vec3( 0.07, 0.06, 0.05 ), vec3( 0.26, 0.235, 0.205 ), smoothstep( 0.25, 0.75, furrow ) );
+  // Smooth, matte grey-brown: a touch deeper at the base, warmer and
+  // lighter out on the limbs, with only the faintest lengthwise streaks.
+  float streak = barkNoise( vec2( vBarkUv.x * 3.0, vBarkUv.y * 0.25 ) );
+  diffuseColor.rgb = mix( vec3( 0.3, 0.225, 0.165 ), vec3( 0.4, 0.31, 0.23 ), smoothstep( 0.0, 0.7, vBark.y ) ) * ( 0.94 + 0.12 * streak );
   diffuseColor.rgb *= 1.0 - 0.55 * uWet;
   float snowCover = uSnow * smoothstep( 0.25, 0.7, vBarkNormal.y );
   diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.85 ), snowCover );`,
@@ -226,7 +311,7 @@ export function patchBark(material, uniforms) {
         '#include <roughnessmap_fragment>',
         '#include <roughnessmap_fragment>\n  roughnessFactor = mix( roughnessFactor, 0.35, uWet );',
       )
-      .replace('#include <aomap_fragment>', bakedOcclusion('vBark.x'))
+      .replace('#include <aomap_fragment>', bakedOcclusion('vBark.x', 0.7))
   }
   material.customProgramCacheKey = () => 'ginkgo-bark'
 }
@@ -256,7 +341,7 @@ export function patchGround(material, uniforms, { aoTexture, aoSize }) {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vGround;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n  vGround = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;')
-    shader.fragmentShader = shader.fragmentShader
+    shader.fragmentShader = softShadows(shader.fragmentShader)
       .replace(
         '#include <common>',
         `#include <common>
@@ -272,9 +357,9 @@ varying vec3 vGround;`,
         /* glsl */ `
   vec2 gp = vGround.xz;
   float dist = length( gp - cameraPosition.xz );
-  float detail = 1.0 - smoothstep( 40.0, 160.0, dist );
-  float n = barkNoise( gp * 0.35 ) * 0.6 + barkNoise( gp * 2.3 ) * 0.4 * detail;
-  diffuseColor.rgb = mix( vec3( 0.05, 0.07, 0.025 ), vec3( 0.1, 0.13, 0.045 ), n );
+  // A clean, matte lawn: only broad, gentle shifts in tone.
+  float n = barkNoise( gp * 0.09 ) * 0.7 + barkNoise( gp * 0.31 ) * 0.3;
+  diffuseColor.rgb = mix( vec3( 0.11, 0.15, 0.06 ), vec3( 0.14, 0.18, 0.075 ), n );
   diffuseColor.rgb *= 1.0 - 0.5 * uWet;
   diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.8, 0.82, 0.85 ), uSnow * smoothstep( 0.2, 0.6, n + uSnow * 0.5 ) );
   // Toward the horizon the ground thins into haze and then gives way to
@@ -306,7 +391,7 @@ export function patchTreeline(material, uniforms) {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vRing;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vRing = position;')
-    shader.fragmentShader = shader.fragmentShader
+    shader.fragmentShader = softShadows(shader.fragmentShader)
       .replace(
         '#include <common>',
         `#include <common>

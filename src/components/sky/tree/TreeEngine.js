@@ -1,5 +1,4 @@
 import {
-  AgXToneMapping,
   BackSide,
   CylinderGeometry,
   DataTexture,
@@ -16,7 +15,8 @@ import {
   MeshBasicMaterial,
   MeshDepthMaterial,
   MeshStandardMaterial,
-  PCFShadowMap,
+  BasicShadowMap,
+  NeutralToneMapping,
   PerspectiveCamera,
   PlaneGeometry,
   RedFormat,
@@ -29,7 +29,7 @@ import {
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { pitchFor, verticalFov } from '../../../lib/sky/framing.js'
-import { createLeafTexture, LEAF_WIDTH } from './leafTexture.js'
+import { createLeafGeometry } from './leafGeometry.js'
 import { treeLighting } from './lighting.js'
 import {
   createUniforms,
@@ -83,9 +83,11 @@ export class TreeEngine {
     })
     if (!renderer.capabilities.isWebGL2) throw new Error('WebGL 2 is required')
     renderer.setClearColor(0x000000, 0)
-    renderer.toneMapping = AgXToneMapping
+    // Neutral keeps colours true and bright, like a product render.
+    renderer.toneMapping = NeutralToneMapping
     renderer.shadowMap.enabled = true
-    renderer.shadowMap.type = PCFShadowMap
+    // Basic gives the raw depth map, which the soft-shadow patch filters itself.
+    renderer.shadowMap.type = BasicShadowMap
     this.renderer = renderer
 
     this.scene = new Scene()
@@ -115,16 +117,13 @@ export class TreeEngine {
       if (!object?.isMesh) throw new Error(`ginkgo.glb has no mesh "${name}"`)
       return object
     }
-    const leafTexture = createLeafTexture()
-    this.disposables.push(leafTexture)
-
     this.addBark(part('Bark'))
     const anchors = readAnchors(part('LeafAnchors'))
-    this.addLeaves(anchors, leafTexture)
+    this.addLeaves(anchors)
     const ground = readGroundAO(part('GroundAO'))
     this.addGround(ground)
     this.addTreeline()
-    this.addFallen(anchors, ground, leafTexture)
+    this.addFallen(anchors, ground)
 
     // Fit the shadow camera around the crown.
     const top = Math.max(...anchors.map((a) => a.position.y))
@@ -132,6 +131,8 @@ export class TreeEngine {
     const radius = Math.max(9, top * 0.75)
     Object.assign(this.sun.shadow.camera, { left: -radius, right: radius, top: radius, bottom: -radius, near: 1, far: 800 })
     this.sun.shadow.camera.updateProjectionMatrix()
+    this.uniforms.uShadowDepthRange.value = 799
+    this.uniforms.uShadowTexelWorld.value = (2 * radius) / this.quality.shadowMapSize
     this.resize()
     this.apply()
   }
@@ -152,27 +153,20 @@ export class TreeEngine {
     this.disposables.push(source.geometry, material, depth)
   }
 
-  addLeaves(anchors, texture) {
+  addLeaves(anchors) {
     const { leafShare } = this.quality
     // On low quality, draw a fixed subset of leaves, a little larger.
     const kept = leafShare < 1 ? anchors.filter((a) => fract(a.data[3] * 29.31) < leafShare) : anchors
     const grow = 1 / Math.sqrt(leafShare)
 
-    const geometry = new PlaneGeometry(LEAF_WIDTH, 1, 2, 3)
-    geometry.translate(0, 0.5, 0)
-    // Ginkgo blades are cupped and curl a little toward the tip.
-    const pos = geometry.attributes.position
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i) / (LEAF_WIDTH / 2)
-      const y = pos.getY(i)
-      pos.setZ(i, 0.07 * x * x - 0.05 * y * y)
-    }
-    geometry.computeVertexNormals()
+    // Real fan-shaped geometry rather than a cut-out card: clean edges at any
+    // size, and its shadow keeps the shape.
+    const geometry = createLeafGeometry({ segments: this.quality.leafShare < 1 ? 8 : 14 })
 
-    const material = new MeshStandardMaterial({ map: texture, alphaTest: 0.45, side: DoubleSide, roughness: 0.55 })
+    const material = new MeshStandardMaterial({ side: DoubleSide, roughness: 0.7 })
     material.shadowSide = DoubleSide
     patchLeaf(material, this.uniforms)
-    const depth = new MeshDepthMaterial({ depthPacking: RGBADepthPacking, map: texture, alphaTest: 0.45, side: DoubleSide })
+    const depth = new MeshDepthMaterial({ depthPacking: RGBADepthPacking, side: DoubleSide })
     patchLeafDepth(depth, this.uniforms)
 
     const mesh = new InstancedMesh(geometry, material, kept.length)
@@ -185,6 +179,7 @@ export class TreeEngine {
       data.set(a.data, i * 4)
     })
     geometry.setAttribute('aLeaf', new InstancedBufferAttribute(data, 4))
+    geometry.setAttribute('aClump', new InstancedBufferAttribute(clumpNormals(kept), 3))
     mesh.customDepthMaterial = depth
     mesh.castShadow = true
     mesh.receiveShadow = true
@@ -194,13 +189,13 @@ export class TreeEngine {
   }
 
   /** The carpet: leaves scattered under the crown, more of them near the trunk. */
-  addFallen(anchors, ground, texture) {
-    const count = Math.min(FALLEN_MAX, anchors.length)
+  addFallen(anchors, ground) {
+    // About two fallen leaves for each on the tree: the carpet builds up.
+    const count = Math.min(FALLEN_MAX, anchors.length * 2)
     const step = anchors.length / count
-    const geometry = new PlaneGeometry(LEAF_WIDTH, 1, 1, 1)
-    geometry.translate(0, 0.5, 0)
+    const geometry = createLeafGeometry({ segments: 8, cup: 0.02 })
     geometry.rotateX(-Math.PI / 2)
-    const material = new MeshStandardMaterial({ map: texture, alphaTest: 0.45, roughness: 0.7 })
+    const material = new MeshStandardMaterial({ roughness: 0.75 })
     patchFallen(material, this.uniforms)
     const mesh = new InstancedMesh(geometry, material, count)
     const data = new Float32Array(count * 4)
@@ -333,7 +328,7 @@ export class TreeEngine {
     sun.intensity = light.sunIntensity
     sun.visible = light.sunIntensity > 1e-3
     sun.shadow.intensity = light.shadowIntensity
-    sun.shadow.radius = light.shadowRadius
+    uniforms.uSunSize.value = light.sunSize
     sky.color.setRGB(...light.skyColor)
     sky.groundColor.setRGB(...light.groundColor)
     sky.intensity = light.ambientIntensity
@@ -363,6 +358,46 @@ export class TreeEngine {
     for (const item of this.disposables) item.dispose()
     this.renderer.dispose()
   }
+}
+
+/**
+ * For each leaf, the direction out from the centre of the leaves around it
+ * (within CLUMP_RADIUS), tipped a little upward: see CLUMP_NORMAL in shaders.js.
+ */
+const CLUMP_RADIUS = 1.1
+function clumpNormals(anchors) {
+  const cell = (v) => Math.floor(v / CLUMP_RADIUS)
+  const keyOf = (x, y, z) => `${x},${y},${z}`
+  const grid = new Map()
+  for (const { position: p } of anchors) {
+    const key = keyOf(cell(p.x), cell(p.y), cell(p.z))
+    if (!grid.has(key)) grid.set(key, [])
+    grid.get(key).push(p)
+  }
+  const out = new Float32Array(anchors.length * 3)
+  const centre = new Vector3()
+  const n = new Vector3()
+  anchors.forEach(({ position: p }, i) => {
+    centre.set(0, 0, 0)
+    let count = 0
+    const [cx, cy, cz] = [cell(p.x), cell(p.y), cell(p.z)]
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dz = -1; dz <= 1; dz++)
+          for (const q of grid.get(keyOf(cx + dx, cy + dy, cz + dz)) ?? []) {
+            if (q.distanceToSquared(p) < CLUMP_RADIUS ** 2) {
+              centre.add(q)
+              count++
+            }
+          }
+    centre.divideScalar(count)
+    n.subVectors(p, centre).divideScalar(CLUMP_RADIUS)
+    n.y += 0.35
+    if (n.lengthSq() < 1e-6) n.set(0, 1, 0)
+    n.normalize()
+    out.set([n.x, n.y, n.z], i * 3)
+  })
+  return out
 }
 
 /** Leaf anchors (see tools/ginkgo/grow.py) as positions, axes and baked data. */

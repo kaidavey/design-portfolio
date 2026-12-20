@@ -95,7 +95,7 @@ export function treeLighting({ sun, facing, sky }) {
   const grey = luminance(skyBlue)
   const skyColor = mix(skyBlue, [grey, grey, grey], overcast * 0.85)
   const daylight = palette.light
-  const ambient = (0.06 + 1.25 * daylight) * (1 + 0.4 * overcast) * (1 - 0.35 * sky.precipitation.intensity)
+  const ambient = (0.06 + 1.7 * daylight) * (1 + 0.4 * overcast) * (1 - 0.35 * sky.precipitation.intensity)
 
   const visibility = Math.min(sky.visibility, 20000, sky.fog > 0 ? 20000 * (1 - sky.fog) + 150 : 20000)
   const horizon = linear(palette.rgb.bottom)
@@ -116,11 +116,15 @@ export function treeLighting({ sun, facing, sky }) {
     sunDirection: viewDirection(sun.azimuth, Math.max(sun.altitude, -2), facing),
     sunColor: direct.color,
     sunIntensity: direct.intensity * share,
-    // Shadows fade as the sun goes behind cloud and blur under thin cloud and haze.
+    // Shadows fade as the sun goes behind cloud and blur under thin cloud and
+    // haze. sunSize is the light's apparent radius (tan): a touch larger than
+    // the real sun even when clear, for the soft, friendly falloff of a
+    // studio key light, and much larger once cloud scatters it.
     shadowIntensity: clamp01(share * 1.15),
-    shadowRadius: 1.5 + 5 * (bandCover(sky, 'high') + sky.haze) + 8 * (1 - share),
+    sunSize: 0.018 + 0.06 * (bandCover(sky, 'high') + sky.haze) + 0.14 * (1 - share),
     skyColor,
-    groundColor: mix([0.06, 0.07, 0.04], scale(direct.color, 0.12), clamp01(share)),
+    // Sunlit lawn bounces a warm fill up into the shade, as in a studio set.
+    groundColor: mix([0.07, 0.075, 0.045], scale(direct.color, 0.3), clamp01(share)),
     ambientIntensity: ambient,
     exposure,
     fogColor,
